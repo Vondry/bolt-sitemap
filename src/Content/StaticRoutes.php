@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tomvondracek\Sitemap\Content;
 
+use Bolt\Controller\Frontend\TemplateController;
 use Symfony\Component\Routing\Exception\ExceptionInterface;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Routing\Route;
@@ -26,7 +27,7 @@ use Tomvondracek\Sitemap\Url\SiteUrl;
  */
 final readonly class StaticRoutes
 {
-    public const TEMPLATE_CONTROLLER = 'Bolt\Controller\Frontend\TemplateController::template';
+    public const TEMPLATE_CONTROLLER = TemplateController::class . '::template';
 
     public function __construct(
         private RouterInterface $router,
