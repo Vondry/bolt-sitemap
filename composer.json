@@ -27,7 +27,7 @@
         "ext-libxml": "*",
         "symfony/polyfill-intl-idn": "^1.43",
         "symfony/polyfill-php84": "^1.43",
-        "twig/twig": "^3.30"
+        "twig/twig": "^3.32"
     },
     "require-dev": {
         "bolt/core": "^6.1.10",
@@ -35,11 +35,11 @@
         "phpstan/phpstan": "2.4.0",
         "phpstan/phpstan-deprecation-rules": "2.0.7",
         "phpunit/phpunit": "^11.5.58",
-        "rector/rector": "2.9.4",
-        "symplify/easy-coding-standard": "^13.3.25",
+        "rector/rector": "2.9.7",
+        "symplify/easy-coding-standard": "^13.3.27",
         "phpstan/phpstan-phpunit": "2.1.11",
         "phpstan/phpstan-strict-rules": "2.1.3",
-        "appolodev/bolt-seo": "^2.3"
+        "appolodev/bolt-seo": "^2.4"
     },
     "suggest": {
         "appolodev/bolt-seo": "Pages editors mark noindex or give another canonical URL in bolt-seo are left out of the sitemap, so the sitemap never contradicts the pages' own robots and canonical tags."
