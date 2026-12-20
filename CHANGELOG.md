@@ -6,6 +6,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.7] - 2026-12-20
+
+### Changed
+
+- Requires Twig 3.32 or newer (was 3.30). This rules out the Twig versions with the sandbox and
+  autoescaping vulnerabilities fixed in 3.31.0 and 3.31.1. If your site has an older Twig,
+  update with `-W` (`composer update tomvondracek/bolt-sitemap -W`), otherwise Composer keeps the extension at its current
+  version.
+
+### Development
+
+- Development dependencies updated: Rector 2.9.7, ECS 13.3.27 and bolt-seo 2.4.
+
 ## [1.1.6] - 2026-12-11
 
 ### Development
@@ -111,7 +124,8 @@ First release.
   or your own files.
 - `SitemapUrlsEvent` to add, remove or change URLs.
 
-[Unreleased]: https://github.com/Vondry/bolt-sitemap/compare/v1.1.6...HEAD
+[Unreleased]: https://github.com/Vondry/bolt-sitemap/compare/v1.1.7...HEAD
+[1.1.7]: https://github.com/Vondry/bolt-sitemap/compare/v1.1.6...v1.1.7
 [1.1.6]: https://github.com/Vondry/bolt-sitemap/compare/v1.1.5...v1.1.6
 [1.1.5]: https://github.com/Vondry/bolt-sitemap/compare/v1.1.4...v1.1.5
 [1.1.4]: https://github.com/Vondry/bolt-sitemap/compare/v1.1.3...v1.1.4
