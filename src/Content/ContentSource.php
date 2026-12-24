@@ -21,13 +21,16 @@ interface ContentSource
     public function publishedIds(string $contentType): array;
 
     /**
-     * The records with these ids, with their fields loaded, in the given order.
+     * The records with these ids, with their fields loaded, in the given order. A record is only
+     * for reading, and only until the next one is asked for.
      *
      * @param list<int> $ids
+     * @param list<string> $fields names of the fields that the caller reads, none of them inside a
+     *                             set or a collection; [] = all fields
      *
      * @return iterable<Content>
      */
-    public function byIds(array $ids): iterable;
+    public function byIds(array $ids, array $fields = []): iterable;
 
     /**
      * The latest modification of a published record of a ContentType.
@@ -41,7 +44,7 @@ interface ContentSource
     public function findPublishedId(string $contentType, ?string $idOrSlug): ?int;
 
     /**
-     * The distinct slugs of a taxonomy's terms, sorted.
+     * The distinct slugs of a taxonomy's terms that a published record has, sorted.
      *
      * @return list<string>
      */

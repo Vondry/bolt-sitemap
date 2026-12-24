@@ -31,11 +31,13 @@ final readonly class SitemapUrl
      *
      * @param array<string, string> $urlsByLocale locale => absolute URL
      * @param string|null $defaultLocale locale of the `x-default` alternate; null = none
-     * @param list<string> $images
+     * @param list<string> $images the images of every language
+     * @param array<string, list<string>> $imagesByLocale locale => images, for the languages that
+     *                                                     have their own
      *
      * @return list<self>
      */
-    public static function cluster(array $urlsByLocale, ?string $defaultLocale, ?DateTimeInterface $lastmod = null, array $images = []): array
+    public static function cluster(array $urlsByLocale, ?string $defaultLocale, ?DateTimeInterface $lastmod = null, array $images = [], array $imagesByLocale = []): array
     {
         $lastmod = $lastmod === null ? null : DateTimeImmutable::createFromInterface($lastmod);
 
@@ -51,8 +53,8 @@ final readonly class SitemapUrl
         }
 
         $urls = [];
-        foreach ($urlsByLocale as $url) {
-            $urls[] = new self($url, $lastmod, $alternates, $images);
+        foreach ($urlsByLocale as $locale => $url) {
+            $urls[] = new self($url, $lastmod, $alternates, $imagesByLocale[$locale] ?? $images);
         }
 
         return $urls;

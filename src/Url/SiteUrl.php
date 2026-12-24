@@ -46,11 +46,25 @@ final readonly class SiteUrl
     }
 
     /**
+     * The URL of what Symfony's router generated for `ABSOLUTE_PATH`. For a route with a host or a
+     * scheme of its own that is no path, but a URL on the request's host.
+     */
+    public function ofGenerated(string $generated): string
+    {
+        return $this->absolute((string) preg_replace('~^(?:[a-z][a-z0-9+.\-]*:)?//[^/?#]*~i', '', $generated));
+    }
+
+    /**
      * An absolute, normalized URL for a site-relative path; absolute URLs are only
-     * normalized.
+     * normalized, and `//host/path` gets the site's scheme.
      */
     public function absolute(string $pathOrUrl): string
     {
+        if (str_starts_with($pathOrUrl, '//')) {
+            $scheme = parse_url($this->origin() ?? '', PHP_URL_SCHEME);
+            $pathOrUrl = (is_string($scheme) ? $scheme : 'https') . ':' . $pathOrUrl;
+        }
+
         if (preg_match('~^[a-z][a-z0-9+.\-]*://~i', $pathOrUrl) === 1) {
             return UrlNormalizer::normalize($pathOrUrl);
         }

@@ -48,29 +48,77 @@ final readonly class DoctrineContentSource implements ContentSource
      * Loads the records in batches, with their fields and field translations
      * fetch-joined: a plain `findBy()` loads those per record (N+1 queries).
      *
-     * Each record is detached once the caller is done with it, so a large sitemap
-     * does not keep every record in the identity map.
+     * With the names of the fields it needs, a caller also avoids Bolt's
+     * ContentFillListener, which runs a query for each set and collection it finds.
+     *
+     * Each record is detached once the caller is done with it. A large sitemap does
+     * not keep every record in the identity map, and nothing can save a record that
+     * has only some of its fields.
      */
-    public function byIds(array $ids): iterable
+    public function byIds(array $ids, array $fields = []): iterable
     {
         foreach (array_chunk($ids, self::BATCH_SIZE) as $batch) {
-            /** @var list<Content> $contents */
-            $contents = $this->entityManager->createQueryBuilder()
-                ->select('c', 'f', 't')
-                ->from(Content::class, 'c')
-                ->leftJoin('c.fields', 'f')
-                ->leftJoin('f.translations', 't')
-                ->where('c.id IN (:ids)')
-                ->setParameter('ids', $batch)
-                ->orderBy('c.id', 'ASC')
-                ->getQuery()
-                ->getResult();
+            $contents = $this->load($batch, $fields);
+            if ($fields !== []) {
+                // The condition on the fields also drops the records that have none of them.
+                $contents += $this->load(array_values(array_diff($batch, array_keys($contents))), []);
+            }
 
-            foreach ($contents as $content) {
-                yield $content;
-                $this->detach($content);
+            try {
+                foreach ($batch as $id) {
+                    if (isset($contents[$id])) {
+                        yield $contents[$id];
+
+                        $this->detach($contents[$id]);
+                        unset($contents[$id]);
+                    }
+                }
+            } finally {
+                // The caller stopped halfway.
+                foreach ($contents as $content) {
+                    $this->detach($content);
+                }
             }
         }
+    }
+
+    /**
+     * @param list<int> $ids
+     * @param list<string> $fields
+     *
+     * @return array<int, Content> by id
+     */
+    private function load(array $ids, array $fields): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        $query = $this->entityManager->createQueryBuilder()
+            ->select('c', 'f', 't')
+            ->from(Content::class, 'c')
+            ->leftJoin('c.fields', 'f')
+            ->leftJoin('f.translations', 't')
+            ->where('c.id IN (:ids)')
+            ->setParameter('ids', $ids)
+            ->orderBy('c.id', 'ASC');
+        if ($fields !== []) {
+            // Not in the join's own condition: Doctrine refuses that for a field, because the
+            // field in turn fetches its record eagerly.
+            $query->andWhere('f.id IS NULL OR (f.parent IS NULL AND f.name IN (:fields))')
+                ->setParameter('fields', $fields);
+        }
+
+        /** @var list<Content> $contents */
+        $contents = $query->getQuery()
+            ->getResult();
+
+        $byId = [];
+        foreach ($contents as $content) {
+            $byId[(int) $content->getId()] = $content;
+        }
+
+        return $byId;
     }
 
     public function lastModified(string $contentType): ?DateTimeImmutable
@@ -120,8 +168,12 @@ final readonly class DoctrineContentSource implements ContentSource
         $slugs = $this->entityManager->createQueryBuilder()
             ->select('DISTINCT t.slug')
             ->from(Taxonomy::class, 't')
+            // Bolt keeps a term that no record has any more, and one that only drafts have.
+            ->innerJoin('t.content', 'c')
             ->where('t.type = :type')
+            ->andWhere('c.status = :status')
             ->setParameter('type', $type)
+            ->setParameter('status', Statuses::PUBLISHED)
             ->orderBy('t.slug', 'ASC')
             ->getQuery()
             ->getSingleColumnResult();

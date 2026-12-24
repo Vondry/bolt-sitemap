@@ -55,7 +55,7 @@ final class InMemoryContentSource implements ContentSource
         return $ids;
     }
 
-    public function byIds(array $ids): iterable
+    public function byIds(array $ids, array $fields = []): iterable
     {
         $this->loads[] = $ids;
 
