@@ -19,6 +19,9 @@ final class InMemoryContentSource implements ContentSource
     /** @var list<list<int>> the ids of every byIds() call */
     public array $loads = [];
 
+    /** How often publishedIds() was called. */
+    public int $idQueries = 0;
+
     /**
      * @param list<Content> $records
      * @param array<string, list<string>> $taxonomies type => slugs
@@ -45,6 +48,8 @@ final class InMemoryContentSource implements ContentSource
 
     public function publishedIds(string $contentType): array
     {
+        ++$this->idQueries;
+
         $ids = [];
         foreach ($this->records as $id => $record) {
             if ($record->getContentTypeSlug() === $contentType) {

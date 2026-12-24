@@ -10,6 +10,9 @@
 #   /sitemap-taxonomy-<slug>.xml  the pages of a taxonomy (see `taxonomies`)
 # A ContentType with more URLs than `chunk_size` continues in
 # /sitemap-<slug>-2.xml, /sitemap-<slug>-3.xml and so on.
+#
+# The URLs start with `canonical` from config/bolt/config.yaml. Set it, with its
+# scheme, or they have the host of whatever request comes in.
 
 # List the listing page of each ContentType (/<slug>), unless it is a singleton,
 # `viewless_listing: true` or `hide_listing_from_xml_sitemap: true`.
@@ -26,7 +29,8 @@ taxonomies: []
 
 # List the routes that render a template with Bolt's TemplateController, such as
 # the static pages in config/routes.yaml. A `<name>_locale` twin of a route
-# (path `/{_locale}/…`, same template) provides its other languages.
+# (path `/{_locale}/…`) provides its other languages, and so does a path per
+# language (`path: { cs: /o-nas, en: /en/about-us }`).
 static_routes: true
 
 # Names of static routes to leave out.
@@ -44,7 +48,8 @@ static_route_lastmod: {}
 main_segment: main
 
 # Most URLs in one child sitemap; larger ContentTypes are split. The protocol
-# allows 50000.
+# allows 50000, and 50 MB per file: every URL lists the page's other languages, so
+# keep the default on a site with many of them. A larger file is logged.
 chunk_size: 10000
 
 # How long browsers, proxies and crawlers may cache a sitemap, in seconds. They

@@ -12,7 +12,6 @@ use Bolt\Entity\Field\ImageField;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
-use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 use Tomvondracek\Sitemap\Event\SitemapUrlsEvent;
@@ -546,7 +545,9 @@ final class SegmentUrlsTest extends TestCase
     public function testTaxonomyPagesAreListedUnderTheirCanonicalUrl(): void
     {
         $harness = $this->taxonomyHarness(null);
-        $canonical = new Canonical($harness->boltConfig, $harness->router, $this->requestStack('/tag/okna'), $harness->router, 'cs');
+        $request = Request::create('http://internal.example.org/tag/okna');
+        $request->attributes->set('_route', 'taxonomy');
+        $canonical = new Canonical($harness->boltConfig, $harness->router, Fixtures::requestStack($request), $harness->router, 'cs');
         // As Bolt\Controller\Frontend\TaxonomyController does it.
         $canonical->setPath('taxonomy_locale', [
             'taxonomyslug' => 'tags',
@@ -729,15 +730,5 @@ final class SegmentUrlsTest extends TestCase
         ], taxonomySlugs: [
             'tags' => ['okna'],
         ], seoConfig: $seoConfig);
-    }
-
-    private function requestStack(string $path): RequestStack
-    {
-        $request = Request::create('http://internal.example.org' . $path);
-        $request->attributes->set('_route', 'taxonomy');
-        $requests = new RequestStack();
-        $requests->push($request);
-
-        return $requests;
     }
 }

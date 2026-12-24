@@ -89,12 +89,14 @@ final class SegmentRegistry implements ResetInterface
      * `<segment>-<n>` its n-th. Exact segment names win, so a ContentType named
      * `top-10` is not mistaken for chunk 10 of `top`.
      *
+     * @param list<Segment>|null $all the segments, when they are known already
+     *
      * @return array{0: Segment, 1: int}|null
      */
-    public function resolve(SitemapConfig $config, string $name): ?array
+    public function resolve(SitemapConfig $config, string $name, ?array $all = null): ?array
     {
         $segments = [];
-        foreach ($this->all($config) as $segment) {
+        foreach ($all ?? $this->all($config) as $segment) {
             $segments[$segment->name] = $segment;
         }
 

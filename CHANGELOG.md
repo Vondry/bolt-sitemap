@@ -6,6 +6,54 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Upgrading
+
+- Set `canonical` in `config/bolt/config.yaml`, with its scheme, if you have not yet. The extension
+  now logs a warning when it is missing.
+- If `bin/console cache:clear` fails after the update, delete `var/cache/prod` and run it again: the
+  old container still has the old constructors.
+
+### Changed
+
+- Taxonomy pages are listed as `/<slug>/<term>` (`/tags/windows`), the canonical URL that Bolt gives
+  them, instead of `/tag/windows`.
+- A site in maintenance mode answers with 503 for its sitemaps too.
+- Only terms that a published record has are listed. Until now, unused terms were in the sitemap,
+  and so were the names of terms that only a draft has.
+- Records that Bolt shows as error pages (`notfound` and the like) are left out.
+- Requires Twig 3.32.1 or newer, which fixes four security vulnerabilities. If your site has an older
+  Twig, update with `-W`.
+
+### Fixed
+
+- A request through another host or scheme no longer moves every `<lastmod>` to now. The dates of
+  removals before this update are forgotten once.
+- Made-up Host headers no longer fill the cache while `canonical` is not set.
+- Taxonomy pages respect bolt-seo's `noindex`, and a singleton's `override_default` entry is read
+  under the slug in its URL, like bolt-seo does.
+- Static pages that share a template no longer get each other's translations.
+- A route with a path per language (`path: { cs: /o-nas, en: /en/about-us }`) is one page with
+  `hreflang` alternates, and `exclude_static_routes` and `static_route_lastmod` know it by its name.
+- Static pages on another host are left out, and routes that require `https` get the right host.
+- Each language is listed with its own images when the image field is localized.
+- The homepage is listed when its record is not published, and only once when a template route
+  replaces Bolt's.
+- A record saved while a sitemap is being generated no longer stays missing until `max_age`.
+- The file with the dates of removals can no longer be left half-written, and a warning is logged
+  when it can't be written.
+
+### Performance
+
+- Records with sets and collections no longer cost a query for each of them.
+- Saving a record generates only the sitemaps again that can show it. Uploads and relations drop
+  none.
+- A cached child sitemap, and a name that does not exist, no longer query the database.
+
+### Development
+
+- The database queries are tested on SQLite with Bolt's own entities.
+- CI also tests the lowest supported versions.
+
 ## [1.1.8] - 2026-12-20
 
 ### Development

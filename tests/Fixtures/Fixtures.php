@@ -277,12 +277,17 @@ final class Fixtures
         $canonical = (new ReflectionClass(FakeCanonical::class))->newInstanceWithoutConstructor();
         $canonical->homepage = $homepage;
 
+        return new SiteUrl($canonical, self::requestStack($homepage === null ? null : Request::create('http://internal.example.org/sitemap.xml')));
+    }
+
+    public static function requestStack(?Request $request): RequestStack
+    {
         $requestStack = new RequestStack();
-        if ($homepage !== null) {
-            $requestStack->push(Request::create('http://internal.example.org/sitemap.xml'));
+        if ($request instanceof Request) {
+            $requestStack->push($request);
         }
 
-        return new SiteUrl($canonical, $requestStack);
+        return $requestStack;
     }
 
     /**

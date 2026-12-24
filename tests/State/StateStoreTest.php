@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 use Tomvondracek\Sitemap\State\StateStore;
+use Tomvondracek\Sitemap\Tests\Fixtures\MemoryLogger;
 
 final class StateStoreTest extends TestCase
 {
@@ -65,5 +66,49 @@ final class StateStoreTest extends TestCase
     private function store(): StateStore
     {
         return new StateStore($this->dir . '/state.json');
+    }
+
+    public function testAnUnwritableLocationIsLoggedOnce(): void
+    {
+        mkdir($this->dir, 0o777, true);
+        file_put_contents($this->dir . '/file', '');
+        $logger = new MemoryLogger();
+        $store = new StateStore($this->dir . '/file/state.json', $logger);
+
+        $store->changedAt('sitemap:pages', 'abc', new DateTimeImmutable('2026-10-01'));
+        $store->changedAt('sitemap:articles', 'abc', new DateTimeImmutable('2026-10-01'));
+
+        self::assertCount(1, $logger->messages);
+        self::assertStringContainsString('/state.json', $logger->texts[0]);
+    }
+
+    /**
+     * A full disk, or a process that is killed: the old file stays, and no date is made up.
+     */
+    public function testAFailedWriteLeavesTheOldFile(): void
+    {
+        $this->store()
+            ->changedAt('sitemap:pages', 'abc', new DateTimeImmutable('2026-10-01'));
+        $before = file_get_contents($this->dir . '/state.json');
+        $logger = new MemoryLogger();
+
+        chmod($this->dir, 0o555);
+        try {
+            $changed = (new StateStore($this->dir . '/state.json', $logger))->changedAt('sitemap:pages', 'abd', new DateTimeImmutable('2026-10-02'));
+        } finally {
+            chmod($this->dir, 0o755);
+        }
+
+        self::assertSame($before, file_get_contents($this->dir . '/state.json'));
+        self::assertNull($changed);
+        self::assertCount(1, $logger->messages);
+    }
+
+    public function testNoTemporaryFileIsLeft(): void
+    {
+        $this->store()
+            ->changedAt('sitemap:pages', 'abc', new DateTimeImmutable('2026-10-01'));
+
+        self::assertSame(['state.json', 'state.json.lock'], array_values(array_diff((array) scandir($this->dir), ['.', '..'])));
     }
 }

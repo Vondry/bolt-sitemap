@@ -19,6 +19,7 @@ use Symfony\Component\DependencyInjection\Extension\Extension;
 use Symfony\Component\DependencyInjection\Loader\YamlFileLoader;
 use Symfony\Component\DependencyInjection\ParameterBag\ContainerBagInterface;
 use Symfony\Component\DependencyInjection\Reference;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface as ComponentEventDispatcherInterface;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpKernel\Controller\ArgumentResolver\ServiceValueResolver;
@@ -26,13 +27,13 @@ use Symfony\Component\HttpKernel\DependencyInjection\RegisterControllerArgumentL
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Symfony\Component\Routing\RouterInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
+use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 use Symfony\Component\Yaml\Yaml;
 use Symfony\Contracts\Cache\TagAwareCacheInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 use Tomvondracek\Sitemap\Content\DoctrineContentSource;
 use Tomvondracek\Sitemap\Controller\SitemapController;
 use Tomvondracek\Sitemap\EventListener\ContentChangeListener;
-use Tomvondracek\Sitemap\Segment\SegmentRegistry;
 use Tomvondracek\Sitemap\Segment\SegmentUrls;
 use Tomvondracek\Sitemap\SitemapCache;
 use Tomvondracek\Sitemap\SitemapConfig;
@@ -119,16 +120,15 @@ final class ConfigServicesTest extends TestCase
             'event' => 'postFlush',
         ]], $definition->getTag('doctrine.event_listener'));
         $arguments = $definition->getArguments();
-        self::assertCount(1, $arguments);
-        self::assertInstanceOf(Reference::class, $arguments[0]);
-        self::assertSame(SitemapCache::class, (string) $arguments[0]);
+        self::assertSame([SitemapCache::class, ComponentEventDispatcherInterface::class], array_map(static fn (mixed $argument): ?string => $argument instanceof Reference ? (string) $argument : null, $arguments));
     }
 
     public function testStateFileIsInTheProjectsDataDirectory(): void
     {
         $arguments = $this->compile(true)->getDefinition(StateStore::class)->getArguments();
 
-        self::assertSame([dirname(__DIR__) . '/var/data/tomvondracek-sitemap.json'], $arguments);
+        self::assertSame(dirname(__DIR__) . '/var/data/tomvondracek-sitemap.json', $arguments[0]);
+        self::assertInstanceOf(Reference::class, $arguments[1] ?? null, 'the logger is not left out');
     }
 
     private function compile(bool $configured): ContainerBuilder
@@ -140,7 +140,7 @@ final class ConfigServicesTest extends TestCase
         $container->setParameter('locales_array', ['cs', 'en']);
 
         // Services of FrameworkBundle, SecurityBundle, TwigBundle, DoctrineBundle and Bolt.
-        foreach ([ContainerInterface::class, Config::class, Environment::class, Canonical::class, RequestStack::class, TokenStorageInterface::class, ContainerBagInterface::class, ClockInterface::class, TagAwareCacheInterface::class, RouterInterface::class, UrlGeneratorInterface::class, EntityManagerInterface::class, EventDispatcherInterface::class, LoggerInterface::class] as $service) {
+        foreach ([ContainerInterface::class, Config::class, Environment::class, Canonical::class, RequestStack::class, TokenStorageInterface::class, AuthorizationCheckerInterface::class, ContainerBagInterface::class, ClockInterface::class, TagAwareCacheInterface::class, RouterInterface::class, UrlGeneratorInterface::class, EntityManagerInterface::class, EventDispatcherInterface::class, ComponentEventDispatcherInterface::class, LoggerInterface::class] as $service) {
             $container->register($service)
                 ->setSynthetic(true);
         }
@@ -197,7 +197,7 @@ final class ConfigServicesTest extends TestCase
     private function assertServicesAreAutowired(ContainerBuilder $container): void
     {
         self::assertSame(
-            [Config::class, SitemapConfigLoader::class, SitemapGenerator::class, SegmentRegistry::class, TemplateRenderer::class, TokenStorageInterface::class, ContainerBagInterface::class],
+            [Config::class, SitemapConfigLoader::class, SitemapGenerator::class, TemplateRenderer::class, TokenStorageInterface::class, ContainerBagInterface::class, AuthorizationCheckerInterface::class],
             $this->argumentClasses($container->getDefinition(SitemapController::class))
         );
         self::assertContains(DoctrineContentSource::class, $this->argumentClasses($container->getDefinition(SegmentUrls::class)), 'the ContentSource interface resolves to Doctrine');

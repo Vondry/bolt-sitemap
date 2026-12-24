@@ -180,8 +180,9 @@ final class SitemapGeneratorTest extends TestCase
 
     /**
      * @param array<string, mixed> $config
+     * @param array<string, mixed> $general
      */
-    private function harness(array $config = []): Harness
+    private function harness(array $config = [], array $general = []): Harness
     {
         $kontakt = Fixtures::contentType('kontakt', [
             'singleton' => true,
@@ -205,7 +206,7 @@ final class SitemapGeneratorTest extends TestCase
             Fixtures::content(11, $clanky, [
                 'cs' => 'druhy',
             ], '2026-10-20 06:30:00'),
-        ], $config);
+        ], $config, $general);
     }
 
     /**
@@ -234,5 +235,121 @@ final class SitemapGeneratorTest extends TestCase
         }
 
         self::assertTrue($valid, implode("\n", $errors));
+    }
+
+    /**
+     * www and non-www, or http and https: nothing has changed.
+     */
+    public function testAnotherHostIsNoChange(): void
+    {
+        $harness = $this->harness();
+        $lastmod = [];
+        foreach (['https://example.com/', 'https://www.example.com/', 'http://example.com/', 'https://example.com/'] as $day => $homepage) {
+            $harness->clock->modify(sprintf('2026-10-%d 12:00:00', 27 + $day));
+            $harness->moveTo($homepage);
+            $lastmod[] = $harness->generator()->child($harness->config, ...$this->resolve($harness, 'clanky'), cached: false)['lastmod'];
+        }
+
+        self::assertSame(['2026-10-24T06:30:00+00:00'], array_values(array_unique($lastmod)));
+    }
+
+    /**
+     * An index that has been generated, a child of it, and a name that does not exist.
+     */
+    public function testACachedSitemapAsksTheDatabaseNothing(): void
+    {
+        $harness = $this->harness();
+        $harness->generator()
+            ->index($harness->config);
+
+        $harness->registry->reset();
+        $harness->source->idQueries = 0;
+        $generator = $harness->generator();
+        $resolved = $generator->resolve($harness->config, 'clanky');
+        self::assertNotNull($resolved);
+        $generator->child($harness->config, ...$resolved);
+        self::assertNull($generator->resolve($harness->config, 'nope'));
+
+        self::assertSame(0, $harness->source->idQueries);
+    }
+
+    /**
+     * Anyone can send a made-up Host header.
+     */
+    public function testMadeUpHostsAreStoredOnlyUpToALimit(): void
+    {
+        $harness = $this->harness();
+        for ($i = 1; $i <= 50; ++$i) {
+            $harness->moveTo("https://host-{$i}.test/");
+            $harness->generator()
+                ->index($harness->config);
+        }
+
+        $stored = 0;
+        for ($i = 1; $i <= 50; ++$i) {
+            $harness->source->loads = [];
+            $harness->moveTo("https://host-{$i}.test/");
+            $harness->generator()
+                ->index($harness->config);
+            $stored += $harness->source->loads === [] ? 1 : 0;
+        }
+
+        self::assertGreaterThanOrEqual(2, $stored, 'www and non-www');
+        self::assertLessThanOrEqual(10, $stored);
+        self::assertStringContainsString('general/canonical', implode("\n", $harness->logger->messages));
+    }
+
+    public function testNothingIsLoggedWithACanonicalHost(): void
+    {
+        $harness = $this->harness(general: [
+            'canonical' => 'https://example.com',
+        ]);
+        $harness->generator()
+            ->index($harness->config);
+
+        self::assertSame([], $harness->logger->messages);
+    }
+
+    /**
+     * Search engines reject such a file.
+     */
+    public function testAFileOverTheSizeLimitIsLogged(): void
+    {
+        $harness = $this->harness(general: [
+            'canonical' => 'https://example.com',
+        ]);
+
+        $harness->generator(maxBytes: 1000)
+            ->child($harness->config, ...$this->resolve($harness, 'clanky'));
+
+        self::assertCount(1, $harness->logger->messages);
+        self::assertStringContainsString('sitemap-clanky.xml', $harness->logger->texts[0]);
+        self::assertStringContainsString('chunk_size', $harness->logger->texts[0]);
+    }
+
+    /**
+     * A record that is saved leaves the sitemaps of the other ContentTypes alone.
+     */
+    public function testOnlyTheChangedContentTypeIsGeneratedAgain(): void
+    {
+        $clanky = Fixtures::contentType('clanky');
+        $projekty = Fixtures::contentType('projekty');
+        $harness = new Harness([$clanky, $projekty], [
+            Fixtures::content(1, $clanky, [
+                'cs' => 'clanek',
+            ]),
+            Fixtures::content(2, $projekty, [
+                'cs' => 'projekt',
+            ]),
+        ]);
+        $harness->generator()
+            ->index($harness->config);
+
+        $harness->source->loads = [];
+        $harness->cache->invalidate(['projekty']);
+        $harness->generator()
+            ->index($harness->config);
+
+        self::assertSame([[2]], $harness->source->loads);
     }
 }
