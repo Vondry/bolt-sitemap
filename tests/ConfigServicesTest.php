@@ -6,13 +6,16 @@ namespace Tomvondracek\Sitemap\Tests;
 
 use Bolt\Canonical;
 use Bolt\Configuration\Config;
+use Doctrine\Bundle\DoctrineBundle\Attribute\AsDoctrineListener;
 use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Clock\ClockInterface;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Config\FileLocator;
+use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Extension\Extension;
@@ -110,17 +113,22 @@ final class ConfigServicesTest extends TestCase
         $this->assertServicesAreAutowired($this->compile(true));
     }
 
-    public function testContentChangeListenerListensToDoctrineFlushes(): void
+    /**
+     * Also without the copy of config/services.yaml: nothing would drop the cached sitemaps otherwise.
+     */
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function testContentChangeListenerListensToDoctrineFlushes(bool $configured): void
     {
-        $definition = $this->compile(true)->getDefinition(ContentChangeListener::class);
+        $definition = $this->compile($configured)->getDefinition(ContentChangeListener::class);
 
-        self::assertSame([[
-            'event' => 'onFlush',
-        ], [
-            'event' => 'postFlush',
-        ]], $definition->getTag('doctrine.event_listener'));
-        $arguments = $definition->getArguments();
-        self::assertSame([SitemapCache::class, ComponentEventDispatcherInterface::class], array_map(static fn (mixed $argument): ?string => $argument instanceof Reference ? (string) $argument : null, $arguments));
+        $events = [];
+        foreach ($definition->getTag('doctrine.event_listener') as $tag) {
+            $events[] = is_array($tag) ? $tag['event'] ?? null : null;
+        }
+
+        self::assertSame(['onFlush', 'postFlush'], $events);
+        self::assertSame([SitemapCache::class, ComponentEventDispatcherInterface::class], array_map(static fn (mixed $argument): ?string => $argument instanceof Reference ? (string) $argument : null, $definition->getArguments()));
     }
 
     public function testStateFileIsInTheProjectsDataDirectory(): void
@@ -144,6 +152,12 @@ final class ConfigServicesTest extends TestCase
             $container->register($service)
                 ->setSynthetic(true);
         }
+        // As DoctrineBundle does it.
+        $container->registerAttributeForAutoconfiguration(AsDoctrineListener::class, static function (ChildDefinition $definition, AsDoctrineListener $attribute): void {
+            $definition->addTag('doctrine.event_listener', [
+                'event' => $attribute->event,
+            ]);
+        });
         $container->registerForAutoconfiguration(AbstractController::class)
             ->addTag('controller.service_arguments')
             ->addTag('container.service_subscriber');

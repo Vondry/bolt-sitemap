@@ -39,6 +39,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The homepage is listed when its record is not published, and only once when a template route
   replaces Bolt's.
 - A record saved while a sitemap is being generated no longer stays missing until `max_age`.
+- The sitemaps are dropped after a change also when `extensions:configure` has not been run.
 - The file with the dates of removals can no longer be left half-written, and a warning is logged
   when it can't be written.
 
