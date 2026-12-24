@@ -78,7 +78,8 @@ jobs:
 
       - run: composer require --dev 'bolt/core:6.0.*' --no-update
 
-      - run: composer update --prefer-lowest --prefer-stable --no-progress --no-interaction
+      # Composer refuses versions with security advisories, and Bolt 6.0 has some. Here they are only tested.
+      - run: composer update --prefer-lowest --prefer-stable --no-blocking --no-progress --no-interaction
 
       # Old packages use what newer ones deprecate; that is not ours to fix.
       - run: vendor/bin/phpunit --colors=always --do-not-fail-on-deprecation
