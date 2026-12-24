@@ -46,4 +46,12 @@ final class SiteUrlTest extends TestCase
         self::assertSame('en', $locales->defaultOf(['en', 'de']));
         self::assertSame('en', Fixtures::siteLocales('')->default(), 'a missing %locale% falls back to en');
     }
+
+    /**
+     * As an editor can type a canonical URL.
+     */
+    public function testAUrlWithoutASchemeIsNoPath(): void
+    {
+        self::assertSame('https://other.example.org/a', Fixtures::siteUrl()->absolute('//other.example.org/a'));
+    }
 }

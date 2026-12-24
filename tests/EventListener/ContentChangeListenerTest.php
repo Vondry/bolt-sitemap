@@ -22,19 +22,26 @@ use Doctrine\ORM\Mapping\ToManyAssociationMapping;
 use Doctrine\ORM\PersistentCollection;
 use Doctrine\ORM\UnitOfWork;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Cache\Adapter\TagAwareAdapter;
+use Symfony\Component\EventDispatcher\EventDispatcher;
+use Tomvondracek\Sitemap\Event\SitemapUrlsEvent;
 use Tomvondracek\Sitemap\EventListener\ContentChangeListener;
+use Tomvondracek\Sitemap\Segment\Segment;
 use Tomvondracek\Sitemap\SitemapCache;
+use Tomvondracek\Sitemap\Tests\Fixtures\Fixtures;
 
 final class ContentChangeListenerTest extends TestCase
 {
     private SitemapCache $cache;
+    private EventDispatcher $dispatcher;
 
     protected function setUp(): void
     {
+        $this->dispatcher = new EventDispatcher();
         $this->cache = new SitemapCache(new TagAwareAdapter(new ArrayAdapter()));
         $this->cache->get(['key'], 60, static fn (): string => 'cached');
     }
@@ -44,7 +51,7 @@ final class ContentChangeListenerTest extends TestCase
      */
     public static function contentEntities(): iterable
     {
-        foreach ([Content::class, Field::class, HtmlField::class, FieldTranslation::class, Taxonomy::class, Relation::class, Media::class] as $class) {
+        foreach ([Content::class, Field::class, HtmlField::class, FieldTranslation::class, Taxonomy::class] as $class) {
             yield $class => [$class];
         }
     }
@@ -55,13 +62,84 @@ final class ContentChangeListenerTest extends TestCase
     #[DataProvider('contentEntities')]
     public function testContentChangeInvalidatesAfterTheFlush(string $class): void
     {
-        $listener = new ContentChangeListener($this->cache);
+        $listener = new ContentChangeListener($this->cache, $this->dispatcher);
 
         $listener->onFlush($this->onFlush(updates: [$this->entity($class)]));
         self::assertSame('cached', $this->cached(), 'not before the changes are written');
 
         $listener->postFlush(new PostFlushEventArgs(self::createStub(EntityManagerInterface::class)));
         self::assertSame('fresh', $this->cached());
+    }
+
+    /**
+     * The sitemap shows neither: an image comes from the filename in the record's field.
+     *
+     * @param class-string $class
+     */
+    #[TestWith([Media::class])]
+    #[TestWith([Relation::class])]
+    public function testUploadsAndRelationsDontCount(string $class): void
+    {
+        $this->flush(insertions: [$this->entity($class)]);
+
+        self::assertSame('cached', $this->cached());
+    }
+
+    /**
+     * A listener of the project can add URLs that depend on any content.
+     *
+     * @param class-string $class
+     */
+    #[TestWith([Content::class])]
+    #[TestWith([Media::class])]
+    #[TestWith([Relation::class])]
+    public function testEverythingIsDroppedWhenAListenerChangesTheUrls(string $class): void
+    {
+        $this->dispatcher->addListener(SitemapUrlsEvent::class, static fn (): null => null);
+        $this->cache->get(['pages'], 60, static fn (): string => 'cached', new Segment('pages', Segment::CONTENT_TYPE, 'pages'));
+
+        $this->flush(updates: [$this->entity($class)]);
+
+        self::assertSame('fresh', $this->cached());
+        self::assertSame('fresh', $this->cache->get(['pages'], 60, static fn (): string => 'fresh', new Segment('pages', Segment::CONTENT_TYPE, 'pages')));
+    }
+
+    /**
+     * @return iterable<string, array{object}>
+     */
+    public static function changesOfAnArticle(): iterable
+    {
+        $article = Fixtures::content(1, Fixtures::contentType('articles'), [
+            'cs' => 'clanek',
+        ]);
+        $field = $article->getField('slug');
+        $translation = $field->getTranslations()
+            ->first();
+        self::assertInstanceOf(FieldTranslation::class, $translation);
+
+        yield 'record' => [$article];
+        yield 'field' => [$field];
+        yield 'translation' => [$translation];
+    }
+
+    #[DataProvider('changesOfAnArticle')]
+    public function testOtherContentTypesKeepTheirSitemap(object $changed): void
+    {
+        foreach (['pages', 'articles'] as $slug) {
+            $this->cache->get([$slug], 60, static fn (): string => 'cached', new Segment($slug, Segment::CONTENT_TYPE, $slug));
+        }
+
+        $this->flush(updates: [$changed]);
+
+        $now = [];
+        foreach (['pages', 'articles'] as $slug) {
+            $now[$slug] = $this->cache->get([$slug], 60, static fn (): string => 'fresh', new Segment($slug, Segment::CONTENT_TYPE, $slug));
+        }
+        self::assertSame([
+            'pages' => 'cached',
+            'articles' => 'fresh',
+        ], $now);
+        self::assertSame('fresh', $this->cached(), 'the index');
     }
 
     public function testInsertionsAndDeletionsCount(): void
@@ -90,7 +168,7 @@ final class ContentChangeListenerTest extends TestCase
 
     public function testOnlyTheFlushWithChangesInvalidates(): void
     {
-        $listener = new ContentChangeListener($this->cache);
+        $listener = new ContentChangeListener($this->cache, $this->dispatcher);
         $listener->onFlush($this->onFlush(updates: [$this->entity(Content::class)]));
         $listener->postFlush(new PostFlushEventArgs(self::createStub(EntityManagerInterface::class)));
 
@@ -110,7 +188,7 @@ final class ContentChangeListenerTest extends TestCase
      */
     private function flush(array $insertions = [], array $updates = [], array $deletions = [], array $collectionUpdates = [], array $collectionDeletions = []): void
     {
-        $listener = new ContentChangeListener($this->cache);
+        $listener = new ContentChangeListener($this->cache, $this->dispatcher);
         $listener->onFlush($this->onFlush($insertions, $updates, $deletions, $collectionUpdates, $collectionDeletions));
         $listener->postFlush(new PostFlushEventArgs(self::createStub(EntityManagerInterface::class)));
     }

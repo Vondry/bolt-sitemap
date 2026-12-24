@@ -80,7 +80,7 @@ final readonly class RouteUrls
 
         return [
             'route' => $route,
-            'url' => $this->siteUrl->absolute($path),
+            'url' => $this->siteUrl->ofGenerated($path),
         ];
     }
 

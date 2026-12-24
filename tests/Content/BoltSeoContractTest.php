@@ -227,6 +227,20 @@ final class BoltSeoContractTest extends TestCase
                 'projekty' => $noindex,
             ],
         ], null];
+        yield 'taxonomy override' => ['/tags/okna', 'taxonomy', null, [
+            'override_default' => [
+                'taxonomy' => $noindex,
+            ],
+        ], null];
+        yield 'singleton under the slug in its URL' => ['/kontakt', 'listing', 'kontakt', [
+            'override_default' => [
+                'kontakt' => $noindex,
+            ],
+        ], [
+            'cs' => [
+                'robots' => 'index, follow',
+            ],
+        ]];
         yield 'ContentType slug of another listing' => ['/clanky', 'listing', 'clanky', [
             'override_default' => [
                 'projekty' => $noindex,

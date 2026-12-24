@@ -9,9 +9,10 @@ use Bolt\Extension\ExtensionController;
 use Symfony\Component\DependencyInjection\ParameterBag\ContainerBagInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
-use Tomvondracek\Sitemap\Segment\SegmentRegistry;
+use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 use Tomvondracek\Sitemap\SitemapConfigLoader;
 use Tomvondracek\Sitemap\SitemapGenerator;
 use Tomvondracek\Sitemap\SitemapResponse;
@@ -46,10 +47,10 @@ final class SitemapController extends ExtensionController
         Config $config,
         private readonly SitemapConfigLoader $configLoader,
         private readonly SitemapGenerator $generator,
-        private readonly SegmentRegistry $registry,
         private readonly TemplateRenderer $renderer,
         private readonly TokenStorageInterface $tokenStorage,
         private readonly ContainerBagInterface $parameters,
+        private readonly AuthorizationCheckerInterface $authorizationChecker,
     ) {
         parent::__construct($config);
     }
@@ -57,6 +58,8 @@ final class SitemapController extends ExtensionController
     #[Route('/sitemap.xml', name: self::ROUTE_INDEX, methods: [Request::METHOD_GET, Request::METHOD_HEAD])]
     public function index(Request $request): Response
     {
+        $this->denyDuringMaintenance();
+
         $config = $this->configLoader->load();
         $request->attributes->set(self::REQUEST_ATTRIBUTE, true);
 
@@ -74,9 +77,11 @@ final class SitemapController extends ExtensionController
     ], methods: [Request::METHOD_GET, Request::METHOD_HEAD])]
     public function child(Request $request, string $name): Response
     {
+        $this->denyDuringMaintenance();
+
         $config = $this->configLoader->load();
 
-        $resolved = $this->registry->resolve($config, $name);
+        $resolved = $this->generator->resolve($config, $name, $this->useCache());
         $child = $resolved === null ? null : $this->generator->child($config, $resolved[0], $resolved[1], $this->useCache());
         if ($child === null || $child['count'] === 0) {
             throw $this->createNotFoundException(sprintf('There is no sitemap "%s".', $name));
@@ -119,6 +124,20 @@ final class SitemapController extends ExtensionController
         ]);
 
         return SitemapResponse::create($body, $contentType, $config->maxAge, $request);
+    }
+
+    /**
+     * Bolt's MaintenanceModeSubscriber answers for the controllers in its frontend
+     * zone only. The sitemap of a closed site would tell its URLs, and with them its
+     * titles.
+     */
+    private function denyDuringMaintenance(): void
+    {
+        // Any value that is not empty, as in MaintenanceModeSubscriber.
+        $isInMaintenance = (bool) $this->boltConfig->get('general/maintenance_mode', false);
+        if ($isInMaintenance && ! $this->authorizationChecker->isGranted('maintenance-mode')) {
+            throw new HttpException(Response::HTTP_SERVICE_UNAVAILABLE, 'Service Unavailable (Maintenance Mode)');
+        }
     }
 
     /**

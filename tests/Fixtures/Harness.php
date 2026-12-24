@@ -7,7 +7,9 @@ namespace Tomvondracek\Sitemap\Tests\Fixtures;
 use Bolt\Configuration\Config;
 use Bolt\Configuration\Content\ContentType;
 use Bolt\Entity\Content;
+use LogicException;
 use Psr\Log\NullLogger;
+use ReflectionProperty;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Cache\Adapter\TagAwareAdapter;
 use Symfony\Component\Clock\MockClock;
@@ -59,6 +61,7 @@ final class Harness
     public readonly SegmentUrls $segmentUrls;
     public readonly FilesystemLoader $twigLoader;
     public readonly SitemapCache $cache;
+    public readonly MemoryLogger $logger;
     public SitemapConfig $config;
 
     /**
@@ -133,6 +136,7 @@ final class Harness
 
         $this->twigLoader = new FilesystemLoader();
         $this->twigLoader->addPath(dirname(__DIR__, 2) . '/templates', TemplateRenderer::NAMESPACE);
+        $this->logger = new MemoryLogger();
         $this->cache = new SitemapCache(new TagAwareAdapter(new ArrayAdapter()));
     }
 
@@ -177,6 +181,19 @@ final class Harness
         return null;
     }
 
+    /**
+     * The next request comes in on another host or scheme, and `general/canonical` is not set.
+     */
+    public function moveTo(string $homepage): void
+    {
+        $canonical = (new ReflectionProperty(SiteUrl::class, 'canonical'))->getValue($this->siteUrl);
+        if (! $canonical instanceof FakeCanonical) {
+            throw new LogicException('The host is fixed.');
+        }
+
+        $canonical->homepage = $homepage;
+    }
+
     public function stateStore(): StateStore
     {
         return new StateStore($this->projectDir . '/var/data/tomvondracek-sitemap.json');
@@ -189,7 +206,7 @@ final class Harness
         ]), $this->boltConfig);
     }
 
-    public function generator(): SitemapGenerator
+    public function generator(int $maxBytes = SitemapGenerator::MAX_BYTES): SitemapGenerator
     {
         return new SitemapGenerator(
             $this->registry,
@@ -200,6 +217,9 @@ final class Harness
             $this->siteUrl,
             $this->router,
             $this->clock,
+            $this->boltConfig,
+            $this->logger,
+            $maxBytes,
         );
     }
 }

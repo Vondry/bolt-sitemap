@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace Tomvondracek\Sitemap\Tests\Segment;
 
+use Bolt\Canonical;
 use Bolt\Configuration\Content\ContentType;
 use Bolt\Entity\Content;
 use Bolt\Entity\Field;
+use Bolt\Entity\Field\ImageField;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 use Tomvondracek\Sitemap\Event\SitemapUrlsEvent;
@@ -399,9 +403,9 @@ final class SegmentUrlsTest extends TestCase
             'tags' => ['okna', 'dvere'],
         ]);
 
-        self::assertSame(['https://example.com/tag/okna', 'https://example.com/tag/dvere'], $harness->locs('taxonomy-tags'));
+        self::assertSame(['https://example.com/tags/okna', 'https://example.com/tags/dvere'], $harness->locs('taxonomy-tags'));
         self::assertNull($harness->registry->resolve($harness->config, 'taxonomy-undefined'));
-        self::assertSame('groups', $harness->registry->taxonomySingularSlug('groups'));
+        self::assertSame('groups', $harness->registry->taxonomySlug('groups'));
     }
 
     /**
@@ -519,5 +523,212 @@ final class SegmentUrlsTest extends TestCase
     private function harness(array $contentTypes, array $records = [], array $config = [], array $general = [], ?RouteCollection $routes = null, array $taxonomies = [], array $taxonomySlugs = [], ?array $seoConfig = null): Harness
     {
         return new Harness($contentTypes, $records, $config, $general, $routes, $taxonomies, $taxonomySlugs, $seoConfig);
+    }
+
+    /**
+     * bolt-seo's settings count for these pages as for all others.
+     *
+     * @param array<string, mixed> $seoConfig
+     */
+    #[TestWith([['override_default' => ['taxonomy' => ['robots' => 'noindex']]]])]
+    #[TestWith([['default' => ['robots' => 'noindex, follow']]])]
+    public function testTaxonomyPagesWithNoindexAreLeftOut(array $seoConfig): void
+    {
+        $harness = $this->taxonomyHarness($seoConfig);
+
+        self::assertSame([], $harness->locs('taxonomy-tags'));
+    }
+
+    /**
+     * Bolt answers on both slugs, and names the page with the plural one as canonical.
+     */
+    public function testTaxonomyPagesAreListedUnderTheirCanonicalUrl(): void
+    {
+        $harness = $this->taxonomyHarness(null);
+        $request = Request::create('http://internal.example.org/tag/okna');
+        $request->attributes->set('_route', 'taxonomy');
+        $canonical = new Canonical($harness->boltConfig, $harness->router, Fixtures::requestStack($request), $harness->router, 'cs');
+        // As Bolt\Controller\Frontend\TaxonomyController does it.
+        $canonical->setPath('taxonomy_locale', [
+            'taxonomyslug' => 'tags',
+            '_locale' => 'cs',
+            'slug' => 'okna',
+        ]);
+
+        self::assertSame('https://example.com/tags/okna', $canonical->get());
+        self::assertSame(['https://example.com/tags/okna'], $harness->locs('taxonomy-tags'));
+    }
+
+    /**
+     * On its page bolt-seo looks under the slug in the URL, the singular one.
+     */
+    #[TestWith(['kontakt', false])]
+    #[TestWith(['contact-info', true])]
+    public function testSingletonOverrideIsReadUnderTheSlugInTheUrl(string $slug, bool $isListed): void
+    {
+        $contact = Fixtures::contentType('contact-info', [
+            'singular_slug' => 'kontakt',
+            'singleton' => true,
+            'locales' => [],
+        ]);
+        $harness = $this->harness([$contact], [Fixtures::content(1, $contact)], seoConfig: [
+            'override_default' => [
+                $slug => [
+                    'robots' => 'noindex',
+                ],
+            ],
+        ]);
+
+        self::assertSame($isListed, in_array('https://example.com/kontakt', $harness->locs('main'), true));
+    }
+
+    public function testEachLanguageIsListedWithItsOwnImages(): void
+    {
+        $pages = Fixtures::contentType('pages', [
+            'fields' => [
+                'slug' => ['type' => 'slug', 'localize' => true],
+                'image' => ['type' => 'image', 'localize' => true],
+                'gallery' => ['type' => 'imagelist', 'localize' => false],
+            ],
+        ]);
+        $record = Fixtures::content(1, $pages, [
+            'cs' => 'o-nas',
+            'en' => 'about',
+        ]);
+        $image = Fixtures::addField($record, new ImageField(), 'image', [
+            'cs' => [
+                'filename' => 'cs.jpg',
+            ],
+            'en' => [
+                'filename' => 'en.jpg',
+            ],
+        ], 'cs');
+        $image->setLocale('cs');
+        Fixtures::addImagelist($record, 'gallery', ['all.jpg']);
+        $harness = $this->harness([$pages], [$record], [
+            'images' => [
+                'fields' => [
+                    'pages' => ['image', 'gallery'],
+                ],
+            ],
+        ]);
+
+        self::assertSame(['https://example.com/files/cs.jpg', 'https://example.com/files/all.jpg'], $harness->url('pages', 'https://example.com/page/o-nas')?->images);
+        self::assertSame(['https://example.com/files/en.jpg', 'https://example.com/files/all.jpg'], $harness->url('pages', 'https://example.com/en/page/about')?->images);
+        self::assertSame('cs', $image->getLocale(), 'the record is left as it was');
+    }
+
+    /**
+     * A project can replace Bolt's homepage by a template.
+     */
+    public function testAHomepageThatIsATemplateRouteIsListedOnce(): void
+    {
+        $routes = Fixtures::routes();
+        $routes->add('homepage', Fixtures::templateRoute('/', 'pages/home.twig'));
+        $routes->add('homepage_locale', Fixtures::templateRoute('/{_locale}/', 'pages/home.twig', [
+            '_locale' => 'cs|en',
+        ]));
+        $home = Fixtures::contentType('homepage', [
+            'singleton' => true,
+        ]);
+
+        $plain = $this->harness([], routes: clone $routes);
+        self::assertSame(['https://example.com/'], array_slice($plain->locs('main'), 0, 1));
+        self::assertSame(array_unique($plain->locs('main')), $plain->locs('main'));
+        self::assertSame('https://example.com/en/', $plain->urls('main')[0]->alternates['en'] ?? null, 'the entry with the languages is kept');
+
+        $record = $this->harness([$home], [Fixtures::content(1, $home)], general: [
+            'homepage' => 'homepage',
+        ], routes: clone $routes);
+        self::assertSame(['https://example.com/', 'https://example.com/en/'], $record->locs('main'));
+    }
+
+    /**
+     * `path: { cs: /o-nas, en: /en/about-us }`: the settings know the page by its name, and by the
+     * names of the routes that Symfony makes of it.
+     *
+     * @param array<string, string> $dates
+     */
+    #[TestWith([['about' => '2026-05-01']])]
+    #[TestWith([['about.en' => '2026-05-01']])]
+    public function testLastmodOfARouteWithAPathPerLanguage(array $dates): void
+    {
+        $routes = Fixtures::routes();
+        foreach (['cs' => '/o-nas', 'en' => '/en/about-us'] as $locale => $path) {
+            $routes->add('about.' . $locale, Fixtures::templateRoute($path, 'pages/about.twig')->addDefaults([
+                '_locale' => $locale,
+                '_canonical_route' => 'about',
+            ]));
+        }
+        $harness = $this->harness([], config: [
+            'static_route_lastmod' => $dates,
+        ], routes: $routes);
+
+        self::assertSame(['https://example.com/', 'https://example.com/o-nas', 'https://example.com/en/about-us'], $harness->locs('main'));
+        self::assertSame('2026-05-01T00:00:00+00:00', $harness->urls('main')[2]->lastmodW3c());
+        self::assertSame('https://example.com/o-nas', $harness->urls('main')[2]->alternates['cs'] ?? null);
+    }
+
+    /**
+     * Bolt shows this record whatever its status.
+     */
+    #[TestWith(['homepage'])]
+    #[TestWith(['homepage/1'])]
+    public function testAHomepageWhoseRecordIsNotPublishedIsListed(string $setting): void
+    {
+        $home = Fixtures::contentType('homepage', [
+            'singleton' => true,
+        ]);
+        // The harness holds published records only.
+        $harness = $this->harness([$home], general: [
+            'homepage' => $setting,
+        ]);
+
+        self::assertSame(['https://example.com/'], $harness->locs('main'));
+        self::assertNull($harness->urls('main')[0]->lastmod);
+    }
+
+    /**
+     * Their addresses answer with 200 and an error text.
+     */
+    public function testRecordsShownAsErrorPagesAreLeftOut(): void
+    {
+        $pages = Fixtures::contentType('pages', [
+            'locales' => [],
+            'viewless_listing' => true,
+        ]);
+        $records = [];
+        foreach (['about', 'not-found', 'forbidden', 'error', 'maintenance'] as $i => $slug) {
+            $records[] = Fixtures::content($i + 1, $pages, [
+                'cs' => $slug,
+            ]);
+        }
+        $harness = $this->harness([$pages], $records, general: [
+            'notfound' => ['pages/not-found', 'helpers/page_404.html.twig'],
+            'forbidden' => ['page/3'],
+            'internal_server_error' => 'pages/error',
+            'maintenance' => ['missing/maintenance', 'pages/maintenance'],
+        ]);
+
+        self::assertSame(['https://example.com/page/about'], $harness->locs('pages'));
+    }
+
+    /**
+     * @param array<string, mixed>|null $seoConfig
+     */
+    private function taxonomyHarness(?array $seoConfig): Harness
+    {
+        return $this->harness([], config: [
+            'taxonomies' => ['tags'],
+        ], general: [
+            'canonical' => 'https://example.com',
+        ], taxonomies: [
+            'tags' => [
+                'slug' => 'tags',
+                'singular_slug' => 'tag',
+            ],
+        ], taxonomySlugs: [
+            'tags' => ['okna'],
+        ], seoConfig: $seoConfig);
     }
 }

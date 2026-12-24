@@ -46,6 +46,21 @@ bin/console cache:clear
 (`config/routes/extension_bolt-sitemap.yaml`, `config/packages/extension_bolt-sitemap.yaml`). `--with-config` copies
 the configuration to `config/extensions/tomvondracek-sitemap.yaml`.
 
+Set the address of your site, with its scheme, in `config/bolt/config.yaml`, and the hosts Symfony may answer to in
+`config/packages/framework.yaml`:
+
+```yaml
+canonical: https://example.com
+```
+
+```yaml
+framework:
+    trusted_hosts: ['^(www\.)?example\.com$']
+```
+
+Without `canonical`, the URLs in the sitemap have the host of the request, and anyone can send a made-up one. The
+extension then logs a warning, and keeps sitemaps for at most eight hosts.
+
 Point `robots.txt` at the index and submit it in Google Search Console, Bing Webmaster Tools and Seznam Webmaster:
 
 ```text
@@ -69,19 +84,22 @@ A child sitemap without URLs is left out of the index.
 
 | Page | Listed | URL |
 |---|---|---|
-| Homepage record (`homepage: homepage` or `pages/5`) | always, even when `viewless` | `/`, `/en/`, … |
+| Homepage record (`homepage: homepage` or `pages/5`) | always, even when `viewless`; when it is not published, `/` alone, without `<lastmod>` | `/`, `/en/`, … |
 | No `homepage` setting | yes, without `<lastmod>` | `/` |
 | `homepage: <contenttype>` (a listing) | no: the listing page is the canonical one | — |
 | Singleton | unless `viewless` or in `exclude_contenttypes` | its listing route: `/kontakt`, `/en/kontakt` |
 | Singleton with its own `record_route` | the same | that route, as is |
 | Record | published; unless the ContentType is `viewless` or in `exclude_contenttypes` | its `record_route` with its slug in each locale |
+| Record shown as an error page (`notfound`, `forbidden`, `internal_server_error`, `maintenance`) | no: its own address answers with 200 and an error text | — |
 | Listing page | unless `listings: false`, a singleton, `viewless_listing`, `hide_listing_from_xml_sitemap` or in `exclude_listings` | `/clanky`, `/en/clanky` |
-| Static route | `TemplateController` routes without parameters, unless `static_routes: false` or in `exclude_static_routes` | the route, plus its `{_locale}` twin of the same template for the other languages |
-| Taxonomy page | for each taxonomy in `taxonomies` | `/<singular slug>/<term>` |
+| Static route | `TemplateController` routes without parameters, on the site's own host, unless `static_routes: false` or in `exclude_static_routes` | the route, plus its other languages: the `<name>_locale` twin, or the paths of a route with one per language |
+| Taxonomy page | for each taxonomy in `taxonomies`, the terms that a published record has | `/<slug>/<term>`, the canonical URL Bolt gives the page |
 
 A page is listed in every language of its ContentType's `locales`, each language as its own `<url>`. URLs in the
 default locale have no prefix (`remove_default_locale_on_canonical`, on by default). The `x-default` alternate is the
 default locale's URL.
+
+While the site is in maintenance mode, the sitemaps answer with 503, like its pages.
 
 `<lastmod>` is:
 
@@ -95,6 +113,10 @@ default locale's URL.
 The times of additions and removals are kept in `var/data/tomvondracek-sitemap.json`, outside the cache, so
 `cache:clear` doesn't reset them. A set of URLs seen for the first time has no known change date, so only the URLs'
 own dates count. No date is ever invented.
+
+If every deployment gets a new directory, share `var/data` between the releases, and between the servers if there are
+several. Otherwise the times are forgotten, or differ from server to server. When the file can't be written, a warning
+is logged and removals don't change `<lastmod>`.
 
 ### Images
 
@@ -140,7 +162,7 @@ never loaded by the sitemap:
 | the class `Appolo\BoltSeo\Extension` exists | detecting that bolt-seo is installed; otherwise everything else is ignored, including a leftover config file |
 | `config/extensions/appolo-boltseo.yaml` (+ `_local`) | bolt-seo's config |
 | `default.robots` | the site-wide robots value |
-| `override_default.<key>.robots`, `.canonical`, `.locales.<locale>` | overrides by route name (`homepage` also covers `homepage_locale`) or, for a listing page, by ContentType slug |
+| `override_default.<key>.robots`, `.canonical`, `.locales.<locale>` | overrides by route name (`homepage` also covers `homepage_locale`) or, for a listing page or a singleton, by the slug in its URL |
 | a record field named `seo`, holding JSON with `robots` and `canonical` | a record's own values, in each language |
 
 They are combined the way bolt-seo combines them: the override first, then the record's field, then the default. A
@@ -154,7 +176,8 @@ changes how it decides, that test fails.
 ## Configuration
 
 `config/extensions/tomvondracek-sitemap.yaml`, every key optional. A `tomvondracek-sitemap_local.yaml` next to it
-overrides single values.
+replaces whole top-level keys, like Bolt does for every extension: with `images: { enabled: true }` there, `images.fields`
+of the main file no longer counts.
 
 ```yaml
 listings: true                # listing pages of ContentTypes
@@ -165,7 +188,7 @@ static_routes: true           # TemplateController routes from config/routes.yam
 exclude_static_routes: []     # route names
 static_route_lastmod: {}      # route name => date, e.g. { about: 2026-10-01 }
 main_segment: main            # name of /sitemap-<name>.xml with homepage, singletons, static routes
-chunk_size: 10000             # most URLs per child sitemap (the protocol allows 50000)
+chunk_size: 10000             # most URLs per child sitemap (the protocol allows 50000 and 50 MB)
 max_age: 3600                 # seconds crawlers, proxies and the server cache keep a sitemap; 0 = no caching
 hreflang:
   x_default: true
@@ -201,7 +224,7 @@ There are two opt-in alternatives for development:
   which phones lay the XML out at desktop width.
 - **`human_view: { script: true }`** adds an XHTML `<script>` as the first element. It renders a table with links,
   images and `hreflang` pills, 1,000 rows at a time. With a strict Content Security Policy, allow
-  `/sitemap-ui.js`.
+  `/sitemap-ui.js` in `script-src`, and inline styles in `style-src`: the script adds a `<style>` element.
 
 Both can be on at once, and either can be the URL of your own file instead of `true`
 (`stylesheet: /theme/my-theme/sitemap.css`). To change the bundled ones, copy `sitemap.css.twig` or
@@ -256,8 +279,11 @@ absolute and on the site's host. The result is cached, so a listener must not de
 Each sitemap is kept for `max_age` seconds in Bolt's `cache.app` pool, tagged `tomvondracek_sitemap`, per host and
 config:
 
-- Saving, deleting or changing the status of content drops it at once: records, field values and translations,
-  taxonomies, relations or media, whether changed in the editor, with bulk actions or through the API.
+- Saving, deleting or changing the status of a record drops it at once, whether in the editor, with bulk actions or
+  through the API. The sitemaps of other ContentTypes stay; the index, the main sitemap and the taxonomies can show
+  any record, so they are generated again.
+- With a listener for `SitemapUrlsEvent`, every change drops all sitemaps, also one of a relation or an upload,
+  because the listener can add URLs that depend on any content.
 - Bolt's timed publishing and depublishing is a plain SQL update without events. It shows up once the cached copy
   expires.
 - Logged-in users and debug mode always get a fresh sitemap.

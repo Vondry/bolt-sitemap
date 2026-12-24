@@ -52,7 +52,7 @@ final readonly class SegmentUrls
         $urls = match ($segment->type) {
             Segment::MAIN => $this->main($config),
             Segment::CONTENT_TYPE => $this->contentType($config, (string) $segment->key, $chunk),
-            Segment::TAXONOMY => $this->taxonomy((string) $segment->key),
+            Segment::TAXONOMY => $this->taxonomy($config, (string) $segment->key),
             default => [],
         };
 
@@ -73,8 +73,8 @@ final readonly class SegmentUrls
 
         foreach ($this->registry->singletons($config) as $contentType) {
             $id = $this->contentSource->findPublishedId($contentType->getSlug(), null);
-            foreach ($id === null ? [] : $this->contentSource->byIds([$id]) as $record) {
-                $urls = [...$urls, ...$this->recordUrls($config, $record)];
+            foreach ($id === null || in_array($id, $this->registry->errorPageIds($contentType->getSlug()), true) ? [] : $this->contentSource->byIds([$id], $this->fieldsToLoad($config, $contentType)) as $record) {
+                array_push($urls, ...$this->recordUrls($config, $record));
             }
         }
 
@@ -87,16 +87,31 @@ final readonly class SegmentUrls
                     }
                 }
 
-                $urls = [...$urls, ...$this->cluster($config, $byLocale, $config->staticRouteLastmod[$page['name']] ?? null)];
+                // A route with a path per language is also known as `<name>.<locale>`.
+                $lastmod = $config->staticRouteLastmod[$page['name']] ?? null;
+                foreach (array_keys($page['urls']) as $locale) {
+                    $lastmod ??= $config->staticRouteLastmod[$page['name'] . '.' . $locale] ?? null;
+                }
+
+                array_push($urls, ...$this->cluster($config, $byLocale, $lastmod));
             }
         }
 
-        return $urls;
+        // A project can have a template route for `/`, besides Bolt's homepage. The entry that knows
+        // more languages is the complete one.
+        $byLoc = [];
+        foreach ($urls as $url) {
+            $known = $byLoc[$url->loc] ?? null;
+            $byLoc[$url->loc] = $known !== null && count($known->alternates) >= count($url->alternates) ? $known : $url;
+        }
+
+        return array_values($byLoc);
     }
 
     /**
-     * `/` (and `/<locale>/`): the homepage record's URLs, or, when the setting is
-     * empty, the plain homepage. A homepage that shows a listing is left out (its
+     * `/` (and `/<locale>/`): the homepage record's URLs, or the plain homepage when
+     * the setting is empty or its record is not published, because Bolt shows that
+     * one whatever its status. A homepage that shows a listing is left out (its
      * canonical URL is the listing page), and so is one whose setting names no
      * ContentType (Bolt can't render it).
      *
@@ -108,13 +123,13 @@ final readonly class SegmentUrls
         if ($id !== null) {
             $urls = [];
             foreach ($this->contentSource->byIds([$id]) as $record) {
-                $urls = [...$urls, ...$this->recordUrls($config, $record)];
+                array_push($urls, ...$this->recordUrls($config, $record));
             }
 
             return $urls;
         }
 
-        if ($this->homepage->isConfigured()) {
+        if ($this->homepage->isConfigured() && ($this->homepage->contentType() === null || $this->homepage->isListing())) {
             return [];
         }
 
@@ -146,8 +161,8 @@ final readonly class SegmentUrls
         }
 
         $perChunk = $this->registry->recordsPerChunk($config, $contentType);
-        foreach ($this->contentSource->byIds(array_slice($ids, ($chunk - 1) * $perChunk, $perChunk)) as $record) {
-            $urls = [...$urls, ...$this->recordUrls($config, $record)];
+        foreach ($this->contentSource->byIds(array_slice($ids, ($chunk - 1) * $perChunk, $perChunk), $this->fieldsToLoad($config, $contentType)) as $record) {
+            array_push($urls, ...$this->recordUrls($config, $record));
         }
 
         return $urls;
@@ -189,15 +204,15 @@ final readonly class SegmentUrls
      *
      * @return list<SitemapUrl>
      */
-    private function taxonomy(string $taxonomy): array
+    private function taxonomy(SitemapConfig $config, string $taxonomy): array
     {
         $urls = [];
         foreach ($this->contentSource->taxonomySlugs($taxonomy) as $slug) {
             $url = $this->routeUrls->url('taxonomy', [
-                'taxonomyslug' => $this->registry->taxonomySingularSlug($taxonomy),
+                'taxonomyslug' => $this->registry->taxonomySlug($taxonomy),
                 'slug' => $slug,
             ]);
-            if ($url !== null) {
+            if ($url !== null && ! $this->seoExcludes($config, $url['url'], $url['route'], $this->siteLocales->default())) {
                 $urls[] = new SitemapUrl($url['url']);
             }
         }
@@ -216,23 +231,26 @@ final readonly class SegmentUrls
         $locales = $this->siteLocales->forContentType($definition);
 
         $byLocale = [];
+        $images = [];
         foreach ($locales as $locale) {
             $route = $this->recordRoutes->forRecord($record, $locale);
             $url = $this->routeUrls->url($route['route'], $route['params'], $locale);
-            $listing = in_array($route['route'], ['listing', 'listing_locale'], true) ? $record->getContentTypeSlug() : null;
+            // A singleton: bolt-seo finds its settings under the slug in the URL, the singular one.
+            $listing = in_array($route['route'], ['listing', 'listing_locale'], true) ? $record->getContentTypeSingularSlug() : null;
 
             if ($url !== null && ! $this->seoExcludes($config, $url['url'], $url['route'], $locale, $record, $listing)) {
                 $byLocale[$locale] = $url['url'];
+                $images[$locale] = $this->images->of($record, $config, $locale);
             }
         }
 
-        return $this->cluster($config, $byLocale, $record->getModifiedAt(), $locales, $this->images->of($record, $config));
+        return $this->cluster($config, $byLocale, $record->getModifiedAt(), $locales, $images);
     }
 
     /**
      * @param array<string, string> $byLocale
      * @param list<string>|null $locales the locales the page exists in; null = those of `$byLocale`
-     * @param list<string> $images
+     * @param array<string, list<string>> $images by locale
      *
      * @return list<SitemapUrl>
      */
@@ -247,7 +265,19 @@ final readonly class SegmentUrls
         $locales = $locales === null || $locales === [] ? array_keys($byLocale) : $locales;
         $defaultLocale = $config->xDefault ? $this->siteLocales->defaultOf($locales) : null;
 
-        return SitemapUrl::cluster($byLocale, $defaultLocale, $lastmod, $images);
+        return SitemapUrl::cluster($byLocale, $defaultLocale, $lastmod, imagesByLocale: $images);
+    }
+
+    /**
+     * The fields that recordUrls() reads; [] = all.
+     *
+     * @return list<string>
+     */
+    private function fieldsToLoad(SitemapConfig $config, ContentType $contentType): array
+    {
+        $images = $this->images->fieldNames($contentType, $config);
+
+        return $images === null ? [] : ['slug', 'seo', ...$images];
     }
 
     private function seoExcludes(SitemapConfig $config, string $url, string $route, string $locale, ?Content $record = null, ?string $listing = null): bool

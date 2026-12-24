@@ -29,6 +29,9 @@ final class SegmentRegistry implements ResetInterface
     /** @var array<string, list<int>> ContentType slug => published record ids */
     private array $publishedIds = [];
 
+    /** @var array<string, list<int>>|null */
+    private ?array $errorPageIds = null;
+
     public function __construct(
         private readonly Config $boltConfig,
         private readonly ContentSource $contentSource,
@@ -43,6 +46,7 @@ final class SegmentRegistry implements ResetInterface
     public function reset(): void
     {
         $this->publishedIds = [];
+        $this->errorPageIds = null;
     }
 
     /**
@@ -85,12 +89,14 @@ final class SegmentRegistry implements ResetInterface
      * `<segment>-<n>` its n-th. Exact segment names win, so a ContentType named
      * `top-10` is not mistaken for chunk 10 of `top`.
      *
+     * @param list<Segment>|null $all the segments, when they are known already
+     *
      * @return array{0: Segment, 1: int}|null
      */
-    public function resolve(SitemapConfig $config, string $name): ?array
+    public function resolve(SitemapConfig $config, string $name, ?array $all = null): ?array
     {
         $segments = [];
-        foreach ($this->all($config) as $segment) {
+        foreach ($all ?? $this->all($config) as $segment) {
             $segments[$segment->name] = $segment;
         }
 
@@ -110,7 +116,8 @@ final class SegmentRegistry implements ResetInterface
 
     /**
      * Ids of the records a ContentType segment lists: published ones, minus the
-     * homepage record, which the main segment lists as `/`.
+     * homepage record, which the main segment lists as `/`, and minus the ones
+     * Bolt shows as error pages.
      *
      * @return list<int>
      */
@@ -124,7 +131,34 @@ final class SegmentRegistry implements ResetInterface
         $ids = $this->publishedIds($slug);
         $homepageId = $this->homepage->contentType() === $slug ? $this->homepageRecordId() : null;
 
-        return $homepageId === null ? $ids : array_values(array_diff($ids, [$homepageId]));
+        return array_values(array_diff($ids, $this->errorPageIds($slug), $homepageId === null ? [] : [$homepageId]));
+    }
+
+    /**
+     * Ids of the records of a ContentType that `general/notfound` and the like name. Their own
+     * address answers with status 200 and an error text, a "soft 404".
+     *
+     * @return list<int>
+     */
+    public function errorPageIds(string $contentType): array
+    {
+        if ($this->errorPageIds === null) {
+            $this->errorPageIds = [];
+            foreach (['notfound', 'forbidden', 'internal_server_error', 'maintenance'] as $setting) {
+                $pages = $this->boltConfig->get('general/' . $setting);
+                foreach (is_iterable($pages) ? $pages : [$pages] as $page) {
+                    // `<contenttype>/<id or slug>`. Bolt takes anything else for a template.
+                    $parts = is_string($page) ? explode('/', mb_trim($page, '/'), 2) : [];
+                    $slug = isset($parts[1]) ? $this->contentType($parts[0])?->getSlug() : null;
+                    $id = $slug === null ? null : $this->contentSource->findPublishedId($slug, $parts[1]);
+                    if ($id !== null) {
+                        $this->errorPageIds[$slug][] = $id;
+                    }
+                }
+            }
+        }
+
+        return $this->errorPageIds[$contentType] ?? [];
     }
 
     /**
@@ -204,13 +238,14 @@ final class SegmentRegistry implements ResetInterface
     }
 
     /**
-     * The `{taxonomyslug}` of a taxonomy's pages: its singular slug.
+     * The `{taxonomyslug}` in the canonical URL of a taxonomy's pages: its plural slug. They also
+     * answer on the singular one, which Bolt's `|link` filter uses.
      */
-    public function taxonomySingularSlug(string $taxonomy): string
+    public function taxonomySlug(string $taxonomy): string
     {
-        $singular = $this->boltConfig->get('taxonomies/' . $taxonomy . '/singular_slug');
+        $slug = $this->boltConfig->get('taxonomies/' . $taxonomy . '/slug');
 
-        return is_string($singular) && $singular !== '' ? $singular : $taxonomy;
+        return is_string($slug) && $slug !== '' ? $slug : $taxonomy;
     }
 
     /**

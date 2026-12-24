@@ -98,9 +98,9 @@ final class DoctrineContentSourceTest extends TestCase
         $this->dql = [];
         $this->detached = [];
 
-        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $entityManager = self::createStub(EntityManagerInterface::class);
 
-        $query = $this->createMock(Query::class);
+        $query = self::createStub(Query::class);
         // QueryBuilder::getQuery() chains these; a mock would return a fresh double.
         foreach (['setParameters', 'setFirstResult', 'setMaxResults'] as $setter) {
             $query->method($setter)

@@ -27,7 +27,7 @@
         "ext-libxml": "*",
         "symfony/polyfill-intl-idn": "^1.43",
         "symfony/polyfill-php84": "^1.43",
-        "twig/twig": "^3.32"
+        "twig/twig": "^3.32.1"
     },
     "require-dev": {
         "bolt/core": "^6.1.10",
@@ -65,7 +65,7 @@
     "prefer-stable": true,
     "extra": {
         "branch-alias": {
-            "dev-main": "1.1.x-dev"
+            "dev-main": "1.2.x-dev"
         },
         "entrypoint": "Tomvondracek\\Sitemap\\Extension"
     },

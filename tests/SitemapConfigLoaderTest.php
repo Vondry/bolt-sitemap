@@ -40,6 +40,20 @@ final class SitemapConfigLoaderTest extends TestCase
         self::assertSame(0, $config->maxAge);
     }
 
+    /**
+     * Like Bolt's own ConfigTrait, and as the README says.
+     */
+    public function testLocalFileReplacesWholeTopLevelKeys(): void
+    {
+        $this->write('tomvondracek-sitemap.yaml', "images:\n  enabled: false\n  fields:\n    pages: [image]\n");
+        $this->write('tomvondracek-sitemap_local.yaml', "images:\n  enabled: true\n");
+
+        $config = $this->loader()->load();
+
+        self::assertTrue($config->images);
+        self::assertNull($config->imageFieldsFor('pages'));
+    }
+
     public function testLocalFileAppliesOverTheShippedDefaults(): void
     {
         $this->write('tomvondracek-sitemap_local.yaml', "max_age: 0\n");
