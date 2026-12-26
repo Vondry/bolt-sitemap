@@ -17,7 +17,7 @@ use Twig\Loader\FilesystemLoader;
  */
 final readonly class TemplateRenderer
 {
-    public const NAMESPACE = 'bolt-sitemap';
+    public const TWIG_NAMESPACE = 'bolt-sitemap';
 
     public function __construct(
         private Environment $twig,
@@ -33,7 +33,7 @@ final readonly class TemplateRenderer
     {
         $name = $config->templates[$template] ?? SitemapConfig::DEFAULT_TEMPLATES[$template];
         $shipped = SitemapConfig::DEFAULT_TEMPLATES[$template];
-        $templates = $name === $shipped ? [$name, '@' . self::NAMESPACE . '/' . $shipped] : [$name];
+        $templates = $name === $shipped ? [$name, '@' . self::TWIG_NAMESPACE . '/' . $shipped] : [$name];
 
         $this->addThemePath();
 

@@ -135,7 +135,7 @@ final class Harness
         );
 
         $this->twigLoader = new FilesystemLoader();
-        $this->twigLoader->addPath(dirname(__DIR__, 2) . '/templates', TemplateRenderer::NAMESPACE);
+        $this->twigLoader->addPath(dirname(__DIR__, 2) . '/templates', TemplateRenderer::TWIG_NAMESPACE);
         $this->logger = new MemoryLogger();
         $this->cache = new SitemapCache(new TagAwareAdapter(new ArrayAdapter()));
     }

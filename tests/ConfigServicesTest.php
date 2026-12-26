@@ -75,7 +75,7 @@ final class ConfigServicesTest extends TestCase
 
         self::assertSame([
             'paths' => [
-                self::VENDOR_PATH . '/templates' => TemplateRenderer::NAMESPACE,
+                self::VENDOR_PATH . '/templates' => TemplateRenderer::TWIG_NAMESPACE,
             ],
         ], $config['twig'] ?? null);
 
