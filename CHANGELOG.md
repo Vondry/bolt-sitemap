@@ -6,9 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-26
+
 ### Fixed
 
-- No deprecation notice on PHP 8.6, on which the extension is now tested too.
+- On PHP 8.6, the extension caused a deprecation notice because of the name of a class constant.
+
+### Development
+
+- Tested on PHP 8.6 too.
+- Development dependencies updated: PHPStan 2.4.1 and ECS 13.3.28.
+- The tests use bolt-seo 2.5.
 
 ## [1.2.0] - 2026-12-24
 
@@ -188,7 +196,8 @@ First release.
   or your own files.
 - `SitemapUrlsEvent` to add, remove or change URLs.
 
-[Unreleased]: https://github.com/Vondry/bolt-sitemap/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/Vondry/bolt-sitemap/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/Vondry/bolt-sitemap/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/Vondry/bolt-sitemap/compare/v1.1.8...v1.2.0
 [1.1.8]: https://github.com/Vondry/bolt-sitemap/compare/v1.1.7...v1.1.8
 [1.1.7]: https://github.com/Vondry/bolt-sitemap/compare/v1.1.6...v1.1.7
