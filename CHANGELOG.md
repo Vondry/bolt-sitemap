@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- No deprecation notice on PHP 8.6, on which the extension is now tested too.
+
 ## [1.2.0] - 2026-12-24
 
 ### Upgrading
