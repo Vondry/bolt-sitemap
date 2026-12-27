@@ -15,10 +15,13 @@ use Symfony\Component\Cache\Adapter\TagAwareAdapter;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 use Symfony\Component\Routing\RouterInterface;
 use Symfony\Component\Yaml\Yaml;
+use Tomvondracek\Sitemap\Content\ContentSource;
 use Tomvondracek\Sitemap\Content\Homepage;
 use Tomvondracek\Sitemap\Content\Images;
 use Tomvondracek\Sitemap\Content\RecordRoutes;
@@ -60,6 +63,7 @@ final class Harness
     public readonly SegmentRegistry $registry;
     public readonly SegmentUrls $segmentUrls;
     public readonly FilesystemLoader $twigLoader;
+    public readonly ArrayAdapter $pool;
     public readonly SitemapCache $cache;
     public readonly MemoryLogger $logger;
     public SitemapConfig $config;
@@ -72,6 +76,7 @@ final class Harness
      * @param array<string, mixed> $taxonomies config/bolt/taxonomy.yaml
      * @param array<string, list<string>> $taxonomySlugs
      * @param array<string, mixed>|null $seoConfig bolt-seo's config; null = not installed
+     * @param ContentSource|null $database read instead of `$records`
      */
     public function __construct(
         array $contentTypes,
@@ -83,6 +88,7 @@ final class Harness
         array $taxonomySlugs = [],
         ?array $seoConfig = null,
         ?SiteUrl $siteUrl = null,
+        ?ContentSource $database = null,
     ) {
         $this->projectDir = sys_get_temp_dir() . '/bolt-sitemap-' . bin2hex(random_bytes(4));
         mkdir($this->projectDir . '/config/extensions', 0o777, true);
@@ -110,7 +116,7 @@ final class Harness
         $this->routes->add(SitemapController::ROUTE_STYLESHEET, new Route('/sitemap.css'));
         $this->routes->add(SitemapController::ROUTE_SCRIPT, new Route('/sitemap-ui.js'));
         $this->router = Fixtures::router($this->routes);
-        $this->siteUrl = $siteUrl ?? Fixtures::siteUrl();
+        $this->siteUrl = $siteUrl ?? Fixtures::siteUrl(config: $this->boltConfig);
         $this->siteLocales = Fixtures::siteLocales();
         $this->dispatcher = new EventDispatcher();
         $this->clock = new MockClock('2026-10-27 12:00:00 UTC');
@@ -118,10 +124,10 @@ final class Harness
         $this->config = SitemapConfig::fromArray($config);
 
         $homepage = new Homepage($this->boltConfig);
-        $this->registry = new SegmentRegistry($this->boltConfig, $this->source, $homepage, $this->siteLocales);
+        $this->registry = new SegmentRegistry($this->boltConfig, $database ?? $this->source, $homepage, $this->siteLocales);
         $this->segmentUrls = new SegmentUrls(
             $this->registry,
-            $this->source,
+            $database ?? $this->source,
             $homepage,
             new RecordRoutes($homepage),
             new RouteUrls($this->router, $this->boltConfig, $this->siteLocales, $this->siteUrl, new NullLogger()),
@@ -137,7 +143,8 @@ final class Harness
         $this->twigLoader = new FilesystemLoader();
         $this->twigLoader->addPath(dirname(__DIR__, 2) . '/templates', TemplateRenderer::TWIG_NAMESPACE);
         $this->logger = new MemoryLogger();
-        $this->cache = new SitemapCache(new TagAwareAdapter(new ArrayAdapter()));
+        $this->pool = new ArrayAdapter();
+        $this->cache = new SitemapCache(new TagAwareAdapter($this->pool));
     }
 
     public function __destruct()
@@ -186,12 +193,48 @@ final class Harness
      */
     public function moveTo(string $homepage): void
     {
+        $this->canonical()
+            ->homepage = $homepage;
+    }
+
+    /**
+     * The next request, as the web server describes it: Symfony takes the start of the URLs that it
+     * generates from it, and Bolt the host, unless `general/canonical` is set.
+     *
+     * @param string $script the address of the front controller
+     */
+    public function visit(string $uri, string $script = '/index.php'): Request
+    {
+        $request = Request::create($uri, server: [
+            'SCRIPT_NAME' => $script,
+            'SCRIPT_FILENAME' => '/srv/site' . $script,
+        ]);
+
+        $requests = (new ReflectionProperty(SiteUrl::class, 'requestStack'))->getValue($this->siteUrl);
+        if (! $requests instanceof RequestStack) {
+            throw new LogicException('No requests.');
+        }
+        $requests->pop();
+        $requests->push($request);
+        $this->router->getContext()
+            ->fromRequest($request);
+        $this->registry->reset();
+
+        $configured = $this->boltConfig->get('general/canonical');
+        $canonical = is_string($configured) ? $configured : $request->getHttpHost();
+        $this->moveTo((str_starts_with($canonical, 'http') ? $canonical : $request->getScheme() . '://' . $canonical) . '/');
+
+        return $request;
+    }
+
+    public function canonical(): FakeCanonical
+    {
         $canonical = (new ReflectionProperty(SiteUrl::class, 'canonical'))->getValue($this->siteUrl);
         if (! $canonical instanceof FakeCanonical) {
             throw new LogicException('The host is fixed.');
         }
 
-        $canonical->homepage = $homepage;
+        return $canonical;
     }
 
     public function stateStore(): StateStore
