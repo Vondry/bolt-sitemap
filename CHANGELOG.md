@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-27
+
 ### Upgrading
 
 - Set `canonical` in `config/bolt/config.yaml` if you have not yet. Without it, static pages with a
@@ -227,7 +229,8 @@ First release.
   or your own files.
 - `SitemapUrlsEvent` to add, remove or change URLs.
 
-[Unreleased]: https://github.com/Vondry/bolt-sitemap/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/Vondry/bolt-sitemap/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/Vondry/bolt-sitemap/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/Vondry/bolt-sitemap/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/Vondry/bolt-sitemap/compare/v1.1.8...v1.2.0
 [1.1.8]: https://github.com/Vondry/bolt-sitemap/compare/v1.1.7...v1.1.8
