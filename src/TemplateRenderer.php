@@ -31,14 +31,38 @@ final readonly class TemplateRenderer
      */
     public function render(SitemapConfig $config, string $template, array $context): string
     {
-        $name = $config->templates[$template] ?? SitemapConfig::DEFAULT_TEMPLATES[$template];
-        $shipped = SitemapConfig::DEFAULT_TEMPLATES[$template];
-        $templates = $name === $shipped ? [$name, '@' . self::TWIG_NAMESPACE . '/' . $shipped] : [$name];
-
         $this->addThemePath();
 
-        return $this->twig->resolveTemplate($templates)
+        return $this->twig->resolveTemplate($this->names($config, $template))
             ->render($context);
+    }
+
+    /**
+     * Whether a template is the extension's own file, not one of the project.
+     */
+    public function isShipped(SitemapConfig $config, string $template): bool
+    {
+        $this->addThemePath();
+
+        $loader = $this->twig->getLoader();
+        foreach ($this->names($config, $template) as $name) {
+            if ($loader->exists($name)) {
+                return realpath($loader->getSourceContext($name)->getPath()) === realpath(dirname(__DIR__) . '/templates/' . SitemapConfig::DEFAULT_TEMPLATES[$template]);
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @return list<string> the first one that exists is used
+     */
+    private function names(SitemapConfig $config, string $template): array
+    {
+        $name = $config->templates[$template] ?? SitemapConfig::DEFAULT_TEMPLATES[$template];
+        $shipped = SitemapConfig::DEFAULT_TEMPLATES[$template];
+
+        return $name === $shipped ? [$name, '@' . self::TWIG_NAMESPACE . '/' . $shipped] : [$name];
     }
 
     private function addThemePath(): void

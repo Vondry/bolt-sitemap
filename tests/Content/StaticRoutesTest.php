@@ -71,6 +71,26 @@ final class StaticRoutesTest extends TestCase
         self::assertSame(['about'], array_column($this->collect($routes), 'name'));
     }
 
+    /**
+     * Without `general/canonical` only a request knows a host, and that one can be made up.
+     */
+    public function testARouteWithAHostNeedsTheCanonicalHost(): void
+    {
+        $routes = new RouteCollection();
+        $landing = Fixtures::templateRoute('/landing', 'pages/landing.twig');
+        $landing->setHost('example.com');
+        $routes->add('landing', $landing);
+        $routes->add('about', Fixtures::templateRoute('/about', 'pages/about.twig'));
+
+        $names = [];
+        foreach ([[], ['canonical' => 'example.com']] as $general) {
+            $siteUrl = Fixtures::siteUrl(config: Fixtures::boltConfig([], $general));
+            $names[] = array_column((new StaticRoutes(Fixtures::router($routes), $siteUrl))->collect('cs'), 'name');
+        }
+
+        self::assertSame([['about'], ['landing', 'about']], $names);
+    }
+
     public function testExcludesRoutesListedByName(): void
     {
         $routes = new RouteCollection();

@@ -49,7 +49,8 @@ final readonly class StaticRoutes
      */
     public function collect(string $defaultLocale, array $exclude = []): array
     {
-        $host = parse_url($this->siteUrl->origin() ?? '', PHP_URL_HOST);
+        // Without `general/canonical` nobody knows whether a route with a host of its own is on this site.
+        $host = $this->siteUrl->isHostConfigured() ? parse_url($this->siteUrl->origin() ?? '', PHP_URL_HOST) : null;
         $routes = array_filter(
             $this->router->getRouteCollection()
                 ->all(),
