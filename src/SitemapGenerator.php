@@ -51,7 +51,7 @@ final readonly class SitemapGenerator
      */
     public function index(SitemapConfig $config, bool $cached = true): string
     {
-        return $this->cache->get(['index', $this->siteUrl->origin(), $config], $this->ttl($config, $cached), function () use ($config, $cached): string {
+        return $this->get('index', [], $config, $cached, function () use ($config, $cached): array {
             $sitemaps = [];
             foreach ($this->segments($config, $cached) as $segment) {
                 for ($chunk = 1; $chunk <= $segment->chunks; ++$chunk) {
@@ -65,10 +65,14 @@ final readonly class SitemapGenerator
                 }
             }
 
-            return $this->renderer->render($config, 'index', [
-                'sitemaps' => $sitemaps,
-            ] + $this->humanView($config));
-        });
+            return [
+                'body' => $this->renderer->render($config, 'index', [
+                    'sitemaps' => $sitemaps,
+                ] + $this->humanView($config)),
+                'lastmod' => null,
+                'count' => count($sitemaps),
+            ];
+        })['body'];
     }
 
     /**
@@ -76,30 +80,32 @@ final readonly class SitemapGenerator
      */
     public function child(SitemapConfig $config, Segment $segment, int $chunk, bool $cached = true): array
     {
-        $key = ['child', $segment->fileName($chunk), $this->siteUrl->origin(), $config];
-
-        return $this->cache->get($key, $this->ttl($config, $cached), function () use ($config, $segment, $chunk): array {
+        return $this->get('urlset', [$segment->fileName($chunk)], $config, $cached, function () use ($config, $segment, $chunk): array {
             $urls = $this->segmentUrls->urls($config, $segment, $chunk);
 
             $hasImages = false;
             $hasAlternates = false;
-            $origin = $this->siteUrl->origin() . '/';
             $locs = [];
             $lastmod = null;
             foreach ($urls as $url) {
                 $hasImages = $hasImages || $url->images !== [];
                 $hasAlternates = $hasAlternates || $url->alternates !== [];
-                $locs[] = str_starts_with($url->loc, $origin) ? mb_substr($url->loc, mb_strlen($origin) - 1) : $url->loc;
+                $locs[] = $this->siteUrl->path($url->loc);
                 $lastmod = Lastmod::later($lastmod, $url->lastmod);
             }
 
             sort($locs);
-            $setChangedAt = $urls === [] ? null : $this->stateStore->changedAt(
+            // A listener can add or remove other URLs for a made-up host, which would look like a change.
+            $isUnknown = $urls === [] || (! $this->siteUrl->isHostConfigured() && $this->segmentUrls->hasListeners());
+            $setChangedAt = $isUnknown ? null : $this->stateStore->changedAt(
+                // Under another base URL the site has other addresses.
+                'sitemap-paths:' . mb_ltrim($this->siteUrl->baseUrl() . '/' . $segment->fileName($chunk), '/'),
                 // Without the site's own origin, so that a request through another host or scheme
                 // is no change.
-                'sitemap-paths:' . $segment->fileName($chunk),
                 hash('xxh128', implode("\n", $locs)),
-                $this->clock->now()
+                $this->clock->now(),
+                // The name without a base URL, as version 1.2 stored it.
+                'sitemap-paths:' . $segment->fileName($chunk)
             );
             $lastmod = Lastmod::later($lastmod, $setChangedAt);
 
@@ -108,10 +114,11 @@ final readonly class SitemapGenerator
                 'hasImages' => $hasImages,
                 'hasAlternates' => $hasAlternates,
             ] + $this->humanView($config));
-            if (mb_strlen($body) > $this->maxBytes) {
+            $bytes = mb_strlen($this->siteUrl->replaceStandIn($body));
+            if ($bytes > $this->maxBytes) {
                 $this->logger->warning('Sitemap: {file} has {bytes} bytes. Search engines accept at most {max}: lower `chunk_size` in config/extensions/tomvondracek-sitemap.yaml.', [
                     'file' => sprintf('sitemap-%s.xml', $segment->fileName($chunk)),
-                    'bytes' => mb_strlen($body),
+                    'bytes' => $bytes,
                     'max' => $this->maxBytes,
                 ]);
             }
@@ -143,39 +150,59 @@ final readonly class SitemapGenerator
      */
     private function segments(SitemapConfig $config, bool $cached): array
     {
-        return $this->cache->get(['segments', $config], $cached ? $config->maxAge : 0, fn (): array => $this->registry->all($config));
+        return $this->cache->get(['segments', $config], $cached ? $config->maxAge : 0, function () use ($config, $cached): array {
+            if ($cached && $config->maxAge > 0 && ! $this->siteUrl->isHostConfigured()) {
+                $this->logger->warning('Sitemap: the URLs start with {origin}, the host of the request, because `general/canonical` in config/bolt/config.yaml is not set. Set it with its scheme, like `https://example.com`. Until then, sitemaps with a listener or a template of your own are generated for every request.', [
+                    'origin' => $this->siteUrl->origin(),
+                ]);
+            }
+
+            return $this->registry->all($config);
+        });
     }
 
     /**
-     * How long a sitemap may be kept; 0 = not at all.
+     * A sitemap from the cache, or a new one.
+     *
+     * While `general/canonical` is not set, the host is the one of the request, and anyone can send a
+     * made-up one. All hosts share one stored copy then, in which a stand-in marks each place that
+     * the extension itself has put the origin in. Only the extension's own code and templates ever
+     * see it: what a listener or a template of the project makes of a host is not known, so a sitemap
+     * that has any is generated for each request.
+     *
+     * @param 'index'|'urlset' $template
+     * @param list<string> $key
+     * @param callable(): array{body: string, lastmod: string|null, count: int} $generate
+     *
+     * @return array{body: string, lastmod: string|null, count: int}
      */
-    private function ttl(SitemapConfig $config, bool $cached): int
+    private function get(string $template, array $key, SitemapConfig $config, bool $cached, callable $generate, ?Segment $segment = null): array
     {
-        if (! $cached || $config->maxAge < 1) {
-            return 0;
+        $origin = $this->siteUrl->origin();
+        $baseUrl = $this->siteUrl->baseUrl();
+        $isShared = ! $this->siteUrl->isHostConfigured();
+        // Outside a request, such as in a console command, the URLs have no host.
+        $isStored = $cached && $config->maxAge > 0 && $origin !== null
+            && (! $isShared || (! $this->segmentUrls->hasListeners() && $this->renderer->isShipped($config, $template)));
+
+        $key = [$template, ...$key, $this->boltConfig->get('general/canonical'), $isShared ? null : $origin, $baseUrl, $config];
+        [$standIn, $sitemap] = $this->cache->get($key, $isStored ? $config->maxAge : 0, function () use ($isShared, $isStored, $baseUrl, $generate): array {
+            $standIn = $isShared && $isStored ? SiteUrl::newStandIn() : null;
+            $context = $this->urlGenerator->getContext();
+            $requested = $context->getBaseUrl();
+            $context->setBaseUrl($baseUrl);
+            try {
+                return [$standIn, $this->siteUrl->withStandIn($standIn, $generate)];
+            } finally {
+                $context->setBaseUrl($requested);
+            }
+        }, $segment);
+
+        if ($standIn !== null) {
+            $sitemap['body'] = $this->siteUrl->replaceStandIn($sitemap['body'], $standIn);
         }
 
-        $canonical = $this->boltConfig->get('general/canonical');
-        if (is_string($canonical) && $canonical !== '') {
-            return $config->maxAge;
-        }
-
-        $origin = (string) $this->siteUrl->origin();
-        $origins = $this->cache->origins();
-        if (in_array($origin, $origins, true)) {
-            return $config->maxAge;
-        }
-
-        if (count($origins) >= SitemapCache::MAX_ORIGINS) {
-            return 0;
-        }
-
-        $this->cache->addOrigin($origin, $config->maxAge);
-        $this->logger->warning('Sitemap: the URLs start with {origin}, the host of the request, because `general/canonical` in config/bolt/config.yaml is not set. Set it with its scheme, like `https://example.com`.', [
-            'origin' => $origin,
-        ]);
-
-        return $config->maxAge;
+        return $sitemap;
     }
 
     /**

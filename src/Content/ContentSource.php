@@ -25,8 +25,8 @@ interface ContentSource
      * for reading, and only until the next one is asked for.
      *
      * @param list<int> $ids
-     * @param list<string> $fields names of the fields that the caller reads, none of them inside a
-     *                             set or a collection; [] = all fields
+     * @param list<string> $fields names of the fields that the caller reads; a set or a collection
+     *                             with everything inside it; [] = all fields
      *
      * @return iterable<Content>
      */

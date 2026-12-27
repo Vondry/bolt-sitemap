@@ -40,12 +40,12 @@ final readonly class Images
     }
 
     /**
-     * The names of the fields that {@see of()} reads; null when it looks inside a
-     * set or a collection.
+     * The names of the fields that {@see of()} reads, also of a set or a collection
+     * that it looks inside.
      *
-     * @return list<string>|null
+     * @return list<string>
      */
-    public function fieldNames(ContentType $contentType, SitemapConfig $config): ?array
+    public function fieldNames(ContentType $contentType, SitemapConfig $config): array
     {
         if (! $config->images) {
             return [];
@@ -57,15 +57,9 @@ final readonly class Images
         $fields = [];
         foreach ($names as $name) {
             $definition = $definitions[$name] ?? null;
-            if ($definition === null || ! self::mayHaveImages($definition)) {
-                continue;
+            if ($definition !== null && self::mayHaveImages($definition)) {
+                $fields[] = $name;
             }
-
-            if (self::fields($definition) !== []) {
-                return null;
-            }
-
-            $fields[] = $name;
         }
 
         return $fields;

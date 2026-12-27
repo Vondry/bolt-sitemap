@@ -6,6 +6,39 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-27
+
+### Upgrading
+
+- Set `canonical` in `config/bolt/config.yaml` if you have not yet. Without it, static pages with a
+  `host:` of their own are no longer listed, because the host of a request can be made up. For the
+  same reason only the path of a canonical URL typed in bolt-seo counts then, unless `trusted_hosts`
+  says that its host is another site, and sitemaps with a listener for `SitemapUrlsEvent` or with
+  your own XML template are generated for every request instead of being cached.
+- If `bin/console cache:clear` fails after the update, delete `var/cache/prod` and run it again: the
+  old container still has the old constructors.
+
+### Security
+
+- A request to `/index.php/sitemap.xml`, or to another spelling of it, no longer replaces the stored
+  sitemap for everyone with one whose URLs start with `/index.php`, and no longer moves every
+  `<lastmod>` to now. Sites in a subfolder and sites without URL rewriting work as before.
+- While `canonical` is not set, made-up hosts and ports no longer keep the sitemaps of the real host
+  out of the cache, and cost no generation of their own. All hosts share one stored copy, instead of
+  one for each of the first eight; only the URLs that the extension generated itself get the host of
+  the request. A made-up host no longer moves a `<lastmod>` either.
+- A control character in the address of an image on another server no longer makes the whole sitemap
+  invalid.
+
+### Performance
+
+- Records with images inside sets and collections no longer cost a query for each of them, which 1.2.0
+  had only fixed for ContentTypes without such images: 83 instead of 8,023 queries for 2,000 records
+  with a collection of three sets.
+- The site's address is worked out once per request instead of for every URL and image.
+- A stored sitemap is answered faster: 1 instead of 18 ms for the clean-up of a file with 10,000 URLs
+  (PHP 8.5).
+
 ## [1.2.1] - 2026-12-26
 
 ### Fixed
@@ -196,7 +229,8 @@ First release.
   or your own files.
 - `SitemapUrlsEvent` to add, remove or change URLs.
 
-[Unreleased]: https://github.com/Vondry/bolt-sitemap/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/Vondry/bolt-sitemap/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/Vondry/bolt-sitemap/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/Vondry/bolt-sitemap/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/Vondry/bolt-sitemap/compare/v1.1.8...v1.2.0
 [1.1.8]: https://github.com/Vondry/bolt-sitemap/compare/v1.1.7...v1.1.8

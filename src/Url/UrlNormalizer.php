@@ -50,7 +50,8 @@ final class UrlNormalizer
 
         $ascii = idn_to_ascii($host, IDNA_DEFAULT | IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46);
 
-        return $ascii === false ? mb_strtolower($host) : $ascii;
+        // Encoded too: a control character survives the conversion, and XML does not allow it.
+        return self::encode($ascii === false ? mb_strtolower($host) : $ascii);
     }
 
     private static function encode(string $value): string

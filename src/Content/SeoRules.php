@@ -76,7 +76,7 @@ final class SeoRules implements ResetInterface
 
         $canonical = self::value($override, 'canonical') ?? self::value($field, 'canonical');
 
-        return $canonical !== null && mb_rtrim($this->siteUrl->absolute($canonical), '/') !== mb_rtrim($url, '/');
+        return $canonical !== null && mb_rtrim($this->siteUrl->path($this->siteUrl->absolute($canonical)), '/') !== mb_rtrim($this->siteUrl->path($url), '/');
     }
 
     /**

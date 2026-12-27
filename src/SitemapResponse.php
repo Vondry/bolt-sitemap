@@ -71,6 +71,10 @@ final class SitemapResponse
     {
         $body = preg_replace('/^(?:\xEF\xBB\xBF|\s)+(?=<\?xml)/', '', $body) ?? $body;
 
-        return mb_rtrim($body) . "\n";
+        // This runs for a stored sitemap too, and mb_rtrim() goes through all of its megabytes: give it
+        // only what follows the last tag. (It also replaces invalid UTF-8, wherever that is.)
+        return mb_check_encoding($body, 'UTF-8') && preg_match('/^(.*>)([^>]*)$/sD', $body, $parts) === 1
+            ? $parts[1] . mb_rtrim($parts[2]) . "\n"
+            : mb_rtrim($body) . "\n";
     }
 }

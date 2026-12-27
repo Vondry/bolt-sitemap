@@ -4,10 +4,15 @@ declare(strict_types=1);
 
 namespace Tomvondracek\Sitemap\Tests;
 
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Tomvondracek\Sitemap\SitemapResponse;
+use Tomvondracek\Sitemap\Tests\Fixtures\CountedTrim;
+
+// Here, because PHP looks for the function once, at the first call, and PHPUnit loads all tests before it runs one.
+require_once __DIR__ . '/Fixtures/mb_rtrim.php';
 
 final class SitemapResponseTest extends TestCase
 {
@@ -67,5 +72,28 @@ final class SitemapResponseTest extends TestCase
     {
         self::assertSame(self::XML . "\n", SitemapResponse::normalizeXml("\xEF\xBB\xBF\n  \n" . self::XML . "\n\n"));
         self::assertSame("<urlset/>\n", SitemapResponse::normalizeXml('<urlset/>'), 'only whitespace before a declaration is removed');
+    }
+
+    /**
+     * mb_rtrim() goes through all of the text that it gets, for each answer, also for a stored one.
+     */
+    public function testOnlyTheEndOfALongSitemapIsTrimmed(): void
+    {
+        $xml = '<?xml version="1.0" encoding="UTF-8"?><urlset>' . str_repeat("\n  <url><loc>https://example.com/a</loc></url>", 10000) . '</urlset>';
+
+        CountedTrim::$bytes = 0;
+        self::assertSame($xml . "\n", SitemapResponse::normalizeXml($xml . "\n\n"));
+        self::assertLessThan(100, CountedTrim::$bytes);
+    }
+
+    #[TestWith(["<urlset/> \t\r\n\f\v\0"])]
+    #[TestWith(["<urlset/>\u{00A0}\u{2003}\u{3000}\n"])]
+    #[TestWith(["<urlset/>\n<!-- end --> x \n"])]
+    #[TestWith(["<a>\xC3</a>\n"])]
+    #[TestWith(["no tags \n"])]
+    #[TestWith([" \n"])]
+    public function testTheEndIsTrimmedLikeAnyText(string $body): void
+    {
+        self::assertSame(mb_rtrim($body) . "\n", SitemapResponse::normalizeXml($body));
     }
 }

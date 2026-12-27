@@ -271,13 +271,15 @@ final class Fixtures
 
     /**
      * The site's address, as `general/canonical` sets it; null = no request.
+     *
+     * @param Config|null $config whose `general/canonical` says whether that address is certain; null = it is
      */
-    public static function siteUrl(?string $homepage = self::ORIGIN . '/'): SiteUrl
+    public static function siteUrl(?string $homepage = self::ORIGIN . '/', ?Config $config = null): SiteUrl
     {
         $canonical = (new ReflectionClass(FakeCanonical::class))->newInstanceWithoutConstructor();
         $canonical->homepage = $homepage;
 
-        return new SiteUrl($canonical, self::requestStack($homepage === null ? null : Request::create('http://internal.example.org/sitemap.xml')));
+        return new SiteUrl($canonical, self::requestStack($homepage === null ? null : Request::create('http://internal.example.org/sitemap.xml')), $config);
     }
 
     public static function requestStack(?Request $request): RequestStack

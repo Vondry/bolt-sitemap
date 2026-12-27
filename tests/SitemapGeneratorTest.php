@@ -6,6 +6,7 @@ namespace Tomvondracek\Sitemap\Tests;
 
 use DOMDocument;
 use LibXMLError;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Tomvondracek\Sitemap\Event\SitemapUrlsEvent;
 use Tomvondracek\Sitemap\Segment\Segment;
@@ -276,27 +277,65 @@ final class SitemapGeneratorTest extends TestCase
     /**
      * Anyone can send a made-up Host header.
      */
-    public function testMadeUpHostsAreStoredOnlyUpToALimit(): void
+    public function testMadeUpHostsShareOneCopy(): void
     {
         $harness = $this->harness();
+        $harness->generator()
+            ->index($harness->config);
+        $stored = count($harness->pool->getValues());
+
+        $harness->source->loads = [];
         for ($i = 1; $i <= 50; ++$i) {
             $harness->moveTo("https://host-{$i}.test/");
-            $harness->generator()
-                ->index($harness->config);
+            self::assertStringContainsString("<loc>https://host-{$i}.test/sitemap-clanky.xml</loc>", $harness->generator()->index($harness->config));
         }
 
-        $stored = 0;
-        for ($i = 1; $i <= 50; ++$i) {
-            $harness->source->loads = [];
-            $harness->moveTo("https://host-{$i}.test/");
-            $harness->generator()
-                ->index($harness->config);
-            $stored += $harness->source->loads === [] ? 1 : 0;
-        }
-
-        self::assertGreaterThanOrEqual(2, $stored, 'www and non-www');
-        self::assertLessThanOrEqual(10, $stored);
+        self::assertSame([], $harness->source->loads);
+        self::assertCount($stored, $harness->pool->getValues());
         self::assertStringContainsString('general/canonical', implode("\n", $harness->logger->messages));
+    }
+
+    /**
+     * Valid also when the first request came with the host of a namespace.
+     */
+    #[TestWith(['http://www.sitemaps.org/'])]
+    #[TestWith(['http://www.google.com/'])]
+    #[TestWith(['http://www.w3.org/'])]
+    public function testTheNamespacesStayWhoeverAsksFirst(string $first): void
+    {
+        $harness = $this->harness([
+            'human_view' => [
+                'stylesheet' => true,
+            ],
+        ]);
+        $clanky = $this->resolve($harness, 'clanky');
+        $harness->moveTo($first);
+        $harness->generator()
+            ->index($harness->config);
+
+        $harness->moveTo('https://example.com/');
+        $index = $harness->generator()
+            ->index($harness->config);
+        $child = $harness->generator()
+            ->child($harness->config, ...$clanky)['body'];
+
+        $this->assertValid($index, 'siteindex-all.xsd');
+        $this->assertValid($child, 'sitemap-all.xsd');
+        self::assertStringContainsString('<loc>https://example.com/sitemap-clanky.xml</loc>', $index);
+        self::assertStringContainsString('<loc>https://example.com/en/clanky</loc>', $child);
+        self::assertStringContainsString('<image:image>', $child);
+    }
+
+    /**
+     * There is no host in a console command.
+     */
+    public function testNothingIsStoredOutsideARequest(): void
+    {
+        $harness = new Harness([Fixtures::contentType('clanky')], siteUrl: Fixtures::siteUrl(null));
+
+        self::assertStringContainsString('<loc>/sitemap-main.xml</loc>', $harness->generator()->index($harness->config));
+        $stored = array_filter($harness->pool->getValues(), static fn (mixed $value): bool => str_contains(serialize($value), '/sitemap-main.xml'));
+        self::assertSame([], $stored);
     }
 
     public function testNothingIsLoggedWithACanonicalHost(): void
@@ -328,6 +367,19 @@ final class SitemapGeneratorTest extends TestCase
     }
 
     /**
+     * Also without `general/canonical`, when the stored text is not the one that is sent.
+     */
+    public function testTheLoggedSizeIsTheOneOfTheAnswer(): void
+    {
+        $harness = $this->harness();
+
+        $body = $harness->generator(maxBytes: 1000)
+            ->child($harness->config, ...$this->resolve($harness, 'clanky'))['body'];
+
+        self::assertStringContainsString(sprintf(' has %d bytes.', mb_strlen($body)), $harness->logger->texts[0]);
+    }
+
+    /**
      * A record that is saved leaves the sitemaps of the other ContentTypes alone.
      */
     public function testOnlyTheChangedContentTypeIsGeneratedAgain(): void
@@ -351,5 +403,53 @@ final class SitemapGeneratorTest extends TestCase
             ->index($harness->config);
 
         self::assertSame([[2]], $harness->source->loads);
+    }
+
+    /**
+     * An editor can type the address of an image on another server. A character that XML does not allow
+     * would make the file unreadable, with all its URLs.
+     */
+    public function testAnImageUrlWithAControlCharacterLeavesTheXmlValid(): void
+    {
+        $clanky = Fixtures::contentType('clanky');
+        $record = Fixtures::content(1, $clanky, [
+            'cs' => 'clanek',
+        ]);
+        Fixtures::addImage($record, 'image', "https://cdn\x01.example.org/a\x02b.jpg");
+        $harness = new Harness([$clanky], [$record]);
+
+        $xml = $harness->generator()
+            ->child($harness->config, ...$this->resolve($harness, 'clanky'))['body'];
+
+        self::assertDoesNotMatchRegularExpression('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', $xml);
+        self::assertStringContainsString('.example.org/a%02b.jpg</image:loc>', $xml);
+        self::assertTrue((new DOMDocument())->loadXML($xml));
+    }
+
+    /**
+     * Bolt generates a URL each time it is asked for the site's address.
+     */
+    public function testTheAddressOfTheSiteIsNotAskedForWithEachUrl(): void
+    {
+        $calls = [];
+        foreach ([3, 30] as $records) {
+            $clanky = Fixtures::contentType('clanky');
+            $contents = [];
+            for ($id = 1; $id <= $records; ++$id) {
+                $contents[] = $content = Fixtures::content($id, $clanky, [
+                    'cs' => "clanek-{$id}",
+                    'en' => "article-{$id}",
+                ]);
+                Fixtures::addImage($content, 'image', "{$id}.jpg");
+            }
+
+            $harness = new Harness([$clanky], $contents);
+            $harness->generator()
+                ->index($harness->config);
+            $calls[] = $harness->canonical()
+                ->calls;
+        }
+
+        self::assertSame($calls[0], $calls[1]);
     }
 }

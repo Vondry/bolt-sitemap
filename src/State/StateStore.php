@@ -37,8 +37,10 @@ final class StateStore
      * When the set identified by `$key` last changed, given its current
      * fingerprint; `$now` when it changed just now, null when it was never seen
      * before.
+     *
+     * @param string|null $formerKey the name the same set had before, read while the new one is unknown
      */
-    public function changedAt(string $key, string $fingerprint, DateTimeInterface $now): ?DateTimeImmutable
+    public function changedAt(string $key, string $fingerprint, DateTimeInterface $now, ?string $formerKey = null): ?DateTimeImmutable
     {
         $directory = dirname($this->file);
         if (! is_dir($directory) && ! @mkdir($directory, 0o775, true) && ! is_dir($directory)) {
@@ -56,6 +58,10 @@ final class StateStore
 
             $state = $this->read();
             $entry = $state[$key] ?? null;
+            $former = $formerKey === null ? null : $state[$formerKey] ?? null;
+            if ($entry === null && $former !== null && $former['fingerprint'] === $fingerprint) {
+                $entry = $former;
+            }
 
             if ($entry !== null && $entry['fingerprint'] === $fingerprint) {
                 return self::date($entry['changedAt']);

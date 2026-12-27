@@ -24,15 +24,7 @@ final readonly class SitemapCache
      */
     public const TAG = 'tomvondracek_sitemap';
 
-    /**
-     * Origins (`scheme://host`) whose sitemaps are stored while `general/canonical` is
-     * not set: enough for http and https, with and without www. Anyone can send a
-     * made-up Host header, and each would add another copy of all sitemaps.
-     */
-    public const MAX_ORIGINS = 8;
-
     private const MARKER = 'tomvondracek_sitemap.marker';
-    private const ORIGINS = 'tomvondracek_sitemap.origins';
 
     public function __construct(
         private TagAwareCacheInterface $cache,
@@ -72,28 +64,6 @@ final readonly class SitemapCache
                 return $value;
             }
         );
-    }
-
-    /**
-     * The origins whose sitemaps are stored while `general/canonical` is not set.
-     *
-     * @return list<string>
-     */
-    public function origins(): array
-    {
-        return $this->cache->get(self::ORIGINS, static fn (): array => []);
-    }
-
-    public function addOrigin(string $origin, int $ttl): void
-    {
-        $origins = [...$this->origins(), $origin];
-
-        // INF: store it again, although there is a value.
-        $this->cache->get(self::ORIGINS, static function (ItemInterface $item) use ($origins, $ttl): array {
-            $item->expiresAfter($ttl);
-
-            return $origins;
-        }, INF);
     }
 
     /**

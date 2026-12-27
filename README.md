@@ -59,7 +59,15 @@ framework:
 ```
 
 Without `canonical`, the URLs in the sitemap have the host of the request, and anyone can send a made-up one. The
-extension then logs a warning, and keeps sitemaps for at most eight hosts.
+extension then logs a warning. It keeps one copy of each sitemap for all hosts, and puts the host of each request into the
+URLs that it generated itself, so a made-up one changes nothing for others. But it can't know which host is yours:
+
+- static pages with a `host:` of their own are left out;
+- of a canonical URL that an editor typed in bolt-seo only the path counts, unless `trusted_hosts` says that its host is
+  another site;
+- with a listener for `SitemapUrlsEvent`, or with your own template for the XML, nothing is kept: what they do can depend
+  on the host. These sitemaps are generated for every request, and a removed URL does not change their `<lastmod>` in
+  the index.
 
 Point `robots.txt` at the index and submit it in Google Search Console, Bing Webmaster Tools and Seznam Webmaster:
 
@@ -92,7 +100,7 @@ A child sitemap without URLs is left out of the index.
 | Record | published; unless the ContentType is `viewless` or in `exclude_contenttypes` | its `record_route` with its slug in each locale |
 | Record shown as an error page (`notfound`, `forbidden`, `internal_server_error`, `maintenance`) | no: its own address answers with 200 and an error text | — |
 | Listing page | unless `listings: false`, a singleton, `viewless_listing`, `hide_listing_from_xml_sitemap` or in `exclude_listings` | `/clanky`, `/en/clanky` |
-| Static route | `TemplateController` routes without parameters, on the site's own host, unless `static_routes: false` or in `exclude_static_routes` | the route, plus its other languages: the `<name>_locale` twin, or the paths of a route with one per language |
+| Static route | `TemplateController` routes without parameters, on the site's own host (a route with a `host:` needs `canonical`), unless `static_routes: false` or in `exclude_static_routes` | the route, plus its other languages: the `<name>_locale` twin, or the paths of a route with one per language |
 | Taxonomy page | for each taxonomy in `taxonomies`, the terms that a published record has | `/<slug>/<term>`, the canonical URL Bolt gives the page |
 
 A page is listed in every language of its ContentType's `locales`, each language as its own `<url>`. URLs in the
@@ -276,8 +284,9 @@ absolute and on the site's host. The result is cached, so a listener must not de
 
 ## Caching
 
-Each sitemap is kept for `max_age` seconds in Bolt's `cache.app` pool, tagged `tomvondracek_sitemap`, per host and
-config:
+Each sitemap is kept for `max_age` seconds in Bolt's `cache.app` pool, tagged `tomvondracek_sitemap`, once for each
+config and for each start of the paths that your site answers to (`/`, its folder, `/index.php`). See
+[Installation](#installation) for sites without `canonical`.
 
 - Saving, deleting or changing the status of a record drops it at once, whether in the editor, with bulk actions or
   through the API. The sitemaps of other ContentTypes stay; the index, the main sitemap and the taxonomies can show

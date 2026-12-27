@@ -25,6 +25,7 @@ final class UrlNormalizerTest extends TestCase
         yield 'case of scheme and host' => ['HTTPS://Example.COM/About', 'https://example.com/About'];
         yield 'user info' => ['https://us er@example.com/', 'https://us%20er@example.com/'];
         yield 'fragment' => ['https://example.com/a#část', 'https://example.com/a#%C4%8D%C3%A1st'];
+        yield 'control character in the host' => ["https://a\x01b.example.com/", 'https://a%01b.example.com/'];
         yield 'relative' => ['/služby', '/slu%C5%BEby'];
     }
 

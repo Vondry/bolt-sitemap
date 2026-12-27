@@ -8,7 +8,7 @@ use Bolt\Configuration\Content\ContentType;
 use Bolt\Entity\Content;
 use DateTimeInterface;
 use Psr\Clock\ClockInterface;
-use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Tomvondracek\Sitemap\Content\ContentSource;
 use Tomvondracek\Sitemap\Content\Homepage;
 use Tomvondracek\Sitemap\Content\Images;
@@ -42,6 +42,14 @@ final readonly class SegmentUrls
         private ClockInterface $clock,
         private EventDispatcherInterface $eventDispatcher,
     ) {
+    }
+
+    /**
+     * Whether the project adds, removes or changes URLs.
+     */
+    public function hasListeners(): bool
+    {
+        return $this->eventDispatcher->hasListeners(SitemapUrlsEvent::class);
     }
 
     /**
@@ -269,15 +277,13 @@ final readonly class SegmentUrls
     }
 
     /**
-     * The fields that recordUrls() reads; [] = all.
+     * The fields that recordUrls() reads.
      *
      * @return list<string>
      */
     private function fieldsToLoad(SitemapConfig $config, ContentType $contentType): array
     {
-        $images = $this->images->fieldNames($contentType, $config);
-
-        return $images === null ? [] : ['slug', 'seo', ...$images];
+        return ['slug', 'seo', ...$this->images->fieldNames($contentType, $config)];
     }
 
     private function seoExcludes(SitemapConfig $config, string $url, string $route, string $locale, ?Content $record = null, ?string $listing = null): bool

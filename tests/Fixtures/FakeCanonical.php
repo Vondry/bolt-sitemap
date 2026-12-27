@@ -15,11 +15,16 @@ final class FakeCanonical extends Canonical
 {
     public ?string $homepage = null;
 
+    /** How often get() was called. */
+    public int $calls = 0;
+
     /**
      * @param array<mixed> $params
      */
     public function get(?string $route = null, array $params = [], bool $absolute = true): ?string
     {
+        ++$this->calls;
+
         return $this->homepage;
     }
 }
